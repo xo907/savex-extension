@@ -22,22 +22,100 @@
   }
   const sized = (url, name) => original(url).replace(/name=orig$/, `name=${name}`);
 
-  function mediaOf(legacy) {
-    const list = legacy?.extended_entities?.media || legacy?.entities?.media || [];
-    return list.map((m) => {
+  function mediaFromList(list) {
+    return (list || []).map((m) => {
       const w = m.original_info?.width || 0, h = m.original_info?.height || 0;
       if (m.type === 'video' || m.type === 'animated_gif') {
-        const mp4 = (m.video_info?.variants || []).filter(v => v.content_type === 'video/mp4' && v.url)
-          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
-        if (!mp4) return null;
+        const variants = m.video_info?.variants || [];
+        const mp4s = variants.filter(v => v.content_type === 'video/mp4' && v.url)
+          .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+        if (mp4s.length) {
+          return {
+            kind: m.type === 'animated_gif' ? 'gif' : 'video',
+            url: mp4s[0].url,
+            fallbackUrl: mp4s[1]?.url || undefined,
+            assetId: m.media_key || m.id_str,
+            w, h, thumb: m.media_url_https ? sized(m.media_url_https, 'small') : null, poster: m.media_url_https || null,
+          };
+        }
+        const hls = variants.find(v => /mpegurl/i.test(v.content_type || '') && v.url);
+        if (!hls) return null;
         return {
-          kind: m.type === 'animated_gif' ? 'gif' : 'video', url: mp4.url, assetId: m.media_key || m.id_str,
+          kind: m.type === 'animated_gif' ? 'gif' : 'video',
+          url: hls.url,
+          stream: 'hls',
+          assetId: m.media_key || m.id_str,
           w, h, thumb: m.media_url_https ? sized(m.media_url_https, 'small') : null, poster: m.media_url_https || null,
         };
       }
       if (!m.media_url_https) return null;
       return { kind: 'image', url: original(m.media_url_https), assetId: m.media_key || m.id_str, w, h, thumb: sized(m.media_url_https, 'small') };
     }).filter(Boolean);
+  }
+
+  function mediaOf(legacy) {
+    return mediaFromList(legacy?.extended_entities?.media || legacy?.entities?.media || []);
+  }
+
+  // X Articles (long-form posts) store cover & inline images under article.article_results.result.
+  function articleMedia(t) {
+    const art = t?.article?.article_results?.result;
+    if (!art) return [];
+    const out = [];
+    const seen = new Set();
+    const addInfo = (info, fallbackId) => {
+      if (!info) return;
+      if (Array.isArray(info.variants) && info.variants.length) {
+        const mp4 = info.variants.filter(v => v.content_type === 'video/mp4' && v.url).sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0];
+        if (mp4 && !seen.has(mp4.url)) {
+          seen.add(mp4.url);
+          out.push({ kind: 'video', url: mp4.url, assetId: fallbackId || null, w: info.original_img_width || 0, h: info.original_img_height || 0, thumb: info.original_img_url || null, poster: info.original_img_url || null });
+          return;
+        }
+      }
+      const raw = info.original_img_url;
+      if (!raw || !/^https:\/\/pbs\.twimg\.com\//.test(raw)) return;
+      const url = original(raw);
+      if (seen.has(url)) return;
+      seen.add(url);
+      const aid = fallbackId || (url.match(/\/media\/([^?]+)/) || [])[1] || null;
+      out.push({ kind: 'image', url, assetId: aid, w: info.original_img_width || 0, h: info.original_img_height || 0, thumb: sized(url, 'small') });
+    };
+    addInfo(art.cover_media?.media_info, art.cover_media?.media_key || art.cover_media?.media_id);
+    for (const ent of art.media_entities || []) addInfo(ent?.media_info, ent?.media_key || ent?.media_id);
+    return out;
+  }
+
+  // Unified cards occasionally hold promo/carousel media outside legacy.extended_entities.
+  function cardMedia(t) {
+    const bindings = t?.card?.legacy?.binding_values;
+    if (!Array.isArray(bindings)) return [];
+    const uc = bindings.find(b => b?.key === 'unified_card')?.value?.string_value;
+    if (!uc) return [];
+    try {
+      const parsed = JSON.parse(uc);
+      const ents = parsed?.media_entities && typeof parsed.media_entities === 'object' ? Object.values(parsed.media_entities) : [];
+      return mediaFromList(ents);
+    } catch { return []; }
+  }
+
+  function tweetMedia(t) {
+    const own = mediaOf(t?.legacy);
+    if (own.length) return own;
+    const art = articleMedia(t);
+    if (art.length) return art;
+    const card = cardMedia(t);
+    if (card.length) return card;
+    // Text tweet quoting a photo/video tweet: fall back to the quoted tweet's media (like Threads).
+    const qRaw = t?.quoted_status_result?.result;
+    const q = qRaw?.__typename === 'TweetWithVisibilityResults' ? qRaw.tweet : qRaw;
+    if (q) {
+      const qm = mediaOf(q.legacy);
+      if (qm.length) return qm;
+      const qa = articleMedia(q);
+      if (qa.length) return qa;
+    }
+    return [];
   }
 
   const fromData = new Set(); // posts whose media came in X's data: complete, never replaced by the page reading
@@ -63,9 +141,9 @@
       const u = t.core?.user_results?.result || {};
       const username = u.core?.screen_name || u.legacy?.screen_name || '';
       if (!username) return null;
-      const media = mediaOf(L);
+      const media = tweetMedia(t);
       if (media.length) fromData.add(t.rest_id);
-      const text = t.note_tweet?.note_tweet_results?.result?.text || L.full_text || '';
+      const text = t.article?.article_results?.result?.title || t.note_tweet?.note_tweet_results?.result?.text || L.full_text || '';
       return {
         code: t.rest_id,
         url: `https://x.com/${username}/status/${t.rest_id}`,
@@ -201,6 +279,19 @@
       if (r && !fromData.has(r.id)) cap.send(r.id, r.post);
       // Nothing yet: the store may fill in a moment, so leave this post to be looked at again.
       if (r || !id) lastRead.set(a, sig);
+    }
+    // Profile /media grid tiles (logged-out or fallback when GraphQL didn't deliver a tile).
+    for (const tile of document.querySelectorAll('li[role="listitem"]')) {
+      if (tile.closest('article')) continue;
+      const a = tile.querySelector('a[href*="/status/"]');
+      const m = (a?.getAttribute('href') || '').match(STATUS_RX);
+      if (!m || RESERVED.has(m[1].toLowerCase())) continue;
+      const id = m[2];
+      if (fromData.has(id)) continue;
+      const post = fromStore(tile, id);
+      if (post) { fromData.add(id); cap.send(id, post, 'store'); continue; }
+      const r = readArticle(tile);
+      if (r && !fromData.has(r.id)) cap.send(r.id, r.post);
     }
   }
   const later = () => { if (!timer) timer = setTimeout(scanPage, 400); };

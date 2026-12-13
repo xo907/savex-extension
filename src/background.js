@@ -6,10 +6,11 @@ import { splitHash, hamming } from './lib/hash.js';
 import { wantsEncryption, EXT as SXE_EXT } from './lib/sxe.js';
 import { allowedMediaUrl, allowedWebMediaUrl, isYouTube, siteOrigins } from './lib/hosts.js';
 import { PLATFORMS, platformOf, platformForUrl, ALL_MATCHES, DEFAULT_PLATFORM, findPostLink, parsePostLink, isLoginWall } from './platforms/registry.js';
+import { fetchHiddenRedditProfile, buildRedditTranscriptHtml, buildRedditTranscriptJson, resolveExternalRedditMedia, formatSourceSummary } from './platforms/reddit/archive.js';
 
 // Bumped whenever the panel <-> background message format changes, so an out-of-date
 // background (extension updated but not restarted) is detected instead of misbehaving.
-const API_VERSION = 4;
+const API_VERSION = 5;
 let settings = { ...DEFAULTS };
 // Edge words its download settings differently and has its own settings pages.
 const EDGE = !!navigator.userAgentData?.brands?.some(b => /edge/i.test(b.brand));
@@ -297,7 +298,7 @@ async function reconcileDownloads(minAgeMs = 30e3) {
 // Adds media of a post to the queue. Returns { queued, duplicate }.
 async function enqueue(post, media, { source, template, jobId = null }) {
   const allowed = post.platform === 'web' ? allowedWebMediaUrl : allowedMediaUrl;
-  media = media.filter(m => !!m.url && allowed(m.url) && allowed(m.poster) && allowed(m.audioUrl));
+  media = media.filter(m => !!m.url && allowed(m.url) && allowed(m.fallbackUrl) && allowed(m.poster) && allowed(m.audioUrl));
   await loadIndex();
   const keys = media.map(m => `${post.id}_${m.index}`);
   const existing = await db.getMany('queue', keys);
@@ -309,9 +310,9 @@ async function enqueue(post, media, { source, template, jobId = null }) {
     if (settings.dedupeAsset && m.assetId && index.asset.has(m.assetId)) { duplicate++; return; }
     items.push({
       key: keys[i], postId: post.id, platform: post.platform || DEFAULT_PLATFORM, code: post.code, username: post.user?.username || '',
-      index: m.index, kind: m.kind, url: m.url, poster: m.poster || null, thumb: m.thumb || null, audioUrl: m.audioUrl || null,
+      index: m.index, kind: m.kind, url: m.url, fallbackUrl: m.fallbackUrl || null, poster: m.poster || null, thumb: m.thumb || null, audioUrl: m.audioUrl || null,
       assetId: m.assetId || null, nsfw: isNsfw(post, settings), stream: m.stream || null, pull: m.pull || null,
-      post: { id: post.id, platform: post.platform || DEFAULT_PLATFORM, code: post.code, takenAt: post.takenAt, caption: post.caption, user: { username: post.user?.username }, url: post.url },
+      post: { id: post.id, platform: post.platform || DEFAULT_PLATFORM, code: post.code, takenAt: post.takenAt, caption: post.caption, isReply: !!post.isReply, user: { username: post.user?.username }, url: post.url },
       template, source, jobId, state: 'pending', addedAt: Date.now() + i,
     });
   });
@@ -409,7 +410,7 @@ async function processItem(item) {
     pullFromTab(item.pull, item.url, pullId).catch(e => offscreen({ op: 'pullFail', id: pullId, error: e.message }).catch(() => {}));
   }
   let res = await offscreen({
-    op: 'fetchHash', url: item.url, kind: item.kind, poster: item.poster, audioUrl: item.audioUrl, convertJpg: settings.webpToJpg,
+    op: 'fetchHash', url: item.url, fallbackUrl: item.fallbackUrl, kind: item.kind, poster: item.poster, audioUrl: item.audioUrl, convertJpg: settings.webpToJpg,
     withCookies: !!platformOf(item.platform).mediaFetch?.cookies, // e.g. TikTok's video links need its cookies
     stream: item.stream, web, pull: pullId, key: item.key, timeout: item.stream || pullId ? 45 * 60e3 : undefined,
   }).catch(e => ({ ok: false, error: e.message }));
@@ -1401,6 +1402,7 @@ async function updateJob(id, fn) {
   return j;
 }
 const jobSeen = new Map(); // jobId -> Map(post id -> item count) (in memory)
+const jobAborts = new Map(); // jobId -> AbortController (headless Reddit hidden archives)
 
 async function startArchive(opts) {
   // A pasted profile link decides the platform by itself.
@@ -1411,6 +1413,8 @@ async function startArchive(opts) {
   if (jobs.some(j => (j.platform || DEFAULT_PLATFORM) === plat.id && j.username.toLowerCase() === username.toLowerCase() && (j.state === 'queued' || j.state === 'running'))) {
     return { error: `@${username} is already being archived` };
   }
+  const includeHidden = plat.id === 'reddit' && !!opts.includeHidden;
+  const exportLog = includeHidden && !!opts.exportLog;
   const job = {
     id: 'job_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
     platform: plat.id,
@@ -1418,15 +1422,18 @@ async function startArchive(opts) {
     kinds: { image: true, video: true, gif: true, ...(opts.kinds || {}) },
     nsfwMode: opts.nsfwMode || 'any',
     includeReplies: !!opts.includeReplies,
+    includeHidden,
+    exportLog,
+    headless: includeHidden,
     incremental: !!opts.incremental,
     maxPosts: Number(opts.maxPosts) || 0,
     auto: !!opts.auto,
-    state: 'queued', phase: 'posts', found: 0, queued: 0, saved: 0, dupes: 0, errors: 0, knownStreak: 0,
+    state: 'queued', phase: 'posts', found: 0, postsFound: 0, commentsFound: 0, queued: 0, saved: 0, dupes: 0, errors: 0, knownStreak: 0,
     createdAt: Date.now(),
   };
   jobs.push(job);
   await setJobs(jobs);
-  if (opts.save) await addCreator(username, job.kinds, plat.id);
+  if (opts.save) await addCreator(username, job.kinds, plat.id, { includeHidden, exportLog });
   await runNextJob();
   // Tell the caller whether it started or is waiting behind another archive.
   const now = (await getJobs()).find(j => j.id === job.id) || job;
@@ -1445,6 +1452,14 @@ async function reconcileJobs() {
   const jobs = await getJobs();
   let changed = false;
   for (const j of jobs.filter(x => x.state === 'running')) {
+    if (j.headless) {
+      if (!jobAborts.has(j.id)) {
+        Object.assign(j, { state: 'error', result: 'interrupted by restart', endedAt: Date.now() });
+        changed = true; jobSeen.delete(j.id); jobActivity.delete(j.id);
+        logProblem(`archive @${j.username}`, j.result);
+      }
+      continue;
+    }
     const tab = j.tabId ? await chrome.tabs.get(j.tabId).catch(() => null) : null;
     if (!jobActivity.has(j.id)) touchJob(j.id); // grace period after a worker restart
     let dead = false;
@@ -1472,6 +1487,13 @@ async function runNextJob() {
     if (jobs.some(j => j.state === 'running')) return;
     const next = jobs.find(j => j.state === 'queued');
     if (!next) return;
+    if (next.headless) {
+      Object.assign(next, { state: 'running', phase: 'reddit', startedAt: Date.now() });
+      touchJob(next.id);
+      await setJobs(jobs);
+      runRedditHiddenArchive(next.id);
+      return;
+    }
     const url = platformOf(next.platform).profileUrl(next.username);
     let tabId = null, windowId = null;
     try {
@@ -1583,13 +1605,202 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   }
 });
 
+// Relative URI path from a Downloads subdirectory (e.g. "SaveX/Reddit/user") to another file in Downloads.
+function relativeDownloadPath(fromDir, toPath) {
+  if (!toPath || toPath.endsWith(SXE_EXT)) return null;
+  const from = String(fromDir || '').split('/').filter(Boolean);
+  const to = String(toPath || '').split('/').filter(Boolean);
+  if (!to.length) return null;
+  let i = 0;
+  while (i < from.length && i < to.length && from[i].toLowerCase() === to[i].toLowerCase()) i++;
+  const ups = Array(from.length - i).fill('..');
+  const rest = to.slice(i).map(encodeURIComponent);
+  const joined = [...ups, ...rest].join('/');
+  return ups.length ? joined : './' + joined;
+}
+
+// Builds Map<postId, string[]> of relative paths from `exportDir` to locally saved (or freshly queued) media files.
+async function buildLocalMediaMap(username, items, exportDir, queuedPaths = null) {
+  const map = new Map();
+  const savedFiles = (await db.getAll('files')).filter(f => f.path && f.platform === 'reddit' && f.username === username.toLowerCase() && !f.path.endsWith(SXE_EXT));
+  const byPost = new Map();
+  const byAsset = new Map();
+  for (const f of savedFiles) {
+    if (f.assetId) byAsset.set(f.assetId, f.path);
+    if (f.postId) {
+      if (!byPost.has(f.postId)) byPost.set(f.postId, []);
+      byPost.get(f.postId).push(f.path);
+    }
+  }
+  for (const item of items || []) {
+    if (!item?.media?.length) continue;
+    const savedForPost = byPost.get(item.id) || [];
+    const expected = queuedPaths?.get(item.id) || [];
+    const paths = item.media.map((m, idx) => {
+      const full = (m.assetId && byAsset.get(m.assetId)) || savedForPost[idx] || expected[idx] || null;
+      return full ? relativeDownloadPath(exportDir, full) : null;
+    });
+    if (paths.some(Boolean)) map.set(item.id, paths);
+  }
+  return map;
+}
+
+// Headless Reddit hidden-content archive: queries Reddit profile + author: search + Arctic Shift + PullPush,
+// feeds discovered media from posts and comments into SaveX's queue, and optionally saves HTML + JSON logs.
+async function runRedditHiddenArchive(jobId) {
+  const ac = new AbortController();
+  jobAborts.set(jobId, ac);
+  try {
+    const job = (await getJobs()).find(j => j.id === jobId);
+    if (!job || job.state !== 'running') return;
+    await loadIndex();
+    const knownIds = new Set(index.savedPosts);
+    for (const p of await db.byIndex('posts', 'username', job.username.toLowerCase())) {
+      if (p.platform === 'reddit' && p.savedCount > 0) knownIds.add(p.id);
+    }
+    let lastProg = 0;
+    const res = await fetchHiddenRedditProfile(job.username, {
+      maxPosts: job.maxPosts,
+      incremental: job.incremental,
+      knownIds,
+      signal: ac.signal,
+      onProgress: (p) => {
+        touchJob(jobId);
+        const now = Date.now();
+        if (now - lastProg < 650 && p.phase === job.phase) return;
+        lastProg = now;
+        job.phase = p.phase;
+        updateJob(jobId, j => {
+          j.phase = p.phase;
+          j.postsFound = p.posts;
+          j.commentsFound = p.comments;
+          j.found = p.posts + p.comments;
+          j.sourceSummary = formatSourceSummary(p.sourceStats);
+        });
+      },
+    });
+    if (ac.signal.aborted) return;
+
+    const allItems = [...res.normalizedPosts, ...res.normalizedComments];
+    const withMedia = allItems.filter(p => p.media?.length);
+    const queuedPaths = new Map();
+    let queued = 0;
+    if (withMedia.length) {
+      await updateJob(jobId, j => { j.phase = 'queuing'; j.postsFound = res.normalizedPosts.length; j.commentsFound = res.normalizedComments.length; j.found = allItems.length; j.sourceSummary = formatSourceSummary(res.sourceStats); });
+      const { records } = await upsertPosts(withMedia, 'archive');
+      const rules = {
+        ...DEFAULTS, kinds: job.kinds, nsfwMode: job.nsfwMode, skipTextOnly: true, skipReplies: false,
+        nsfwUsers: settings.nsfwUsers, nsfwKeywords: settings.nsfwKeywords, spoilerIsNsfw: settings.spoilerIsNsfw,
+        minSidePx: settings.minSidePx, ai: settings.ai,
+      };
+      for (let p of records.sort((a, b) => (b.takenAt || 0) - (a.takenAt || 0))) {
+        if (ac.signal.aborted) return;
+        touchJob(jobId);
+        const n = p.media?.length || 0;
+        const saved = index.savedPosts.has(p.id) || p.savedCount > 0;
+        if (saved && (p.savedCount || 0) >= n) continue;
+        if (needsAi(p, rules)) p = await classifyPost(p, 'high');
+        const verdict = evaluate(p, rules, { ignoreUserLists: true });
+        if (!verdict.ok || !verdict.media?.length) continue;
+        const r = await enqueue(p, verdict.media, { source: 'archive', template: settings.archiveTemplate, jobId });
+        queued += r.queued;
+        if (r.queued > 0) {
+          const arr = [];
+          for (const m of verdict.media) {
+            const ext = extFor(settings.webpToJpg && m.kind === 'image' && /\.webp(?:$|\?)/i.test(m.url) ? 'image/jpeg' : '', m.kind, m.url);
+            const path = renderFilename(settings.archiveTemplate, p, { index: m.index, kind: m.kind, nsfw: verdict.nsfw }, ext);
+            if (!wantsEncryption(path, settings.encryption)) arr[m.index] = path;
+          }
+          if (arr.length) queuedPaths.set(p.id, arr);
+        }
+      }
+    }
+
+    let logSaved = false;
+    if (job.exportLog && !ac.signal.aborted && (res.normalizedPosts.length || res.normalizedComments.length)) {
+      await updateJob(jobId, j => { j.phase = 'exporting'; j.queued = queued; });
+      const safeUser = String(job.username).replace(/[^\w.-]+/g, '_') || 'unknown';
+      const date = new Date().toISOString().slice(0, 10);
+      const exportDir = `SaveX/Reddit/${safeUser}`;
+      const base = `${exportDir}/_archive_${date}`;
+      const localPaths = await buildLocalMediaMap(job.username, allItems, exportDir, queuedPaths);
+      const html = buildRedditTranscriptHtml(job.username, res.normalizedPosts, res.normalizedComments, res.sourceStats, localPaths);
+      const json = buildRedditTranscriptJson(job.username, res.normalizedPosts, res.normalizedComments, res.sourceStats);
+      try {
+        await saveText(`${base}.html`, html, 'text/html');
+        await saveText(`${base}.json`, json, 'application/json');
+        logSaved = true;
+      } catch (e) {
+        logProblem(`reddit export @${job.username}`, e);
+      }
+    }
+
+    if (ac.signal.aborted) return;
+    const sourceSummary = formatSourceSummary(res.sourceStats);
+    const allErrors = Object.values(res.sourceStats).every(s => s.error && !s.posts && !s.comments);
+    await updateJob(jobId, j => {
+      if (j.state !== 'running') return;
+      j.postsFound = res.normalizedPosts.length;
+      j.commentsFound = res.normalizedComments.length;
+      j.found = allItems.length;
+      j.queued = queued;
+      j.logSaved = logSaved;
+      j.sourceSummary = sourceSummary;
+      j.state = allErrors ? 'error' : 'done';
+      j.result = allErrors ? 'all sources unavailable' : logSaved ? 'log saved' : 'end';
+      j.endedAt = Date.now();
+    });
+    await touchCreator(job.username, 'reddit');
+    if (!allErrors && (!job.auto || queued || logSaved)) {
+      notify('archive', `u/${job.username} archived`,
+        `${res.normalizedPosts.length} posts · ${res.normalizedComments.length} comments · ${queued} files queued${logSaved ? ' · log saved' : ''}`);
+    }
+  } catch (e) {
+    if (!ac.signal.aborted) {
+      logProblem(`reddit hidden archive`, e);
+      await updateJob(jobId, j => {
+        if (j.state === 'running') { j.state = 'error'; j.result = e.message; j.endedAt = Date.now(); }
+      });
+    }
+  } finally {
+    jobAborts.delete(jobId);
+    jobActivity.delete(jobId);
+    runNextJob();
+  }
+}
+
+const inspectAborts = new Map(); // requestId -> AbortController
+
+async function resolveLiveRedditExternal(records, tabId) {
+  const candidates = records.filter(p => p.platform === 'reddit' && !p.media?.length && p.externalLinks?.length);
+  if (!candidates.length) return;
+  const clones = candidates.map(p => ({ ...p, media: [] }));
+  const resolved = await resolveExternalRedditMedia(clones, { limit: 20 });
+  if (!resolved.length) return;
+  const { records: updated, fresh } = await upsertPosts(resolved, 'feed');
+  linkTabSaw(tabId, updated);
+  serial(() => routePosts(updated, fresh, tabId));
+  notifyUI();
+  if (tabId) {
+    chrome.tabs.sendMessage(tabId, {
+      type: 'postMedia',
+      posts: updated.map(p => ({ ...p, _status: statusOf(p) })),
+    }).catch(() => {});
+  }
+}
+
 // ---------------------------------------------------------------- saved creators
 const sameCreator = (c, username, platform) =>
   (c.platform || DEFAULT_PLATFORM) === (platform || DEFAULT_PLATFORM) && c.username.toLowerCase() === username.toLowerCase();
 
-async function addCreator(username, kinds, platform = DEFAULT_PLATFORM) {
+async function addCreator(username, kinds, platform = DEFAULT_PLATFORM, extra = {}) {
   const list = settings.savedCreators.filter(c => !sameCreator(c, username, platform));
-  list.push({ platform, username, kinds: kinds || { image: true, video: true, gif: true }, addedAt: Date.now(), lastSync: 0 });
+  const rec = { platform, username, kinds: kinds || { image: true, video: true, gif: true }, addedAt: Date.now(), lastSync: 0 };
+  if (platform === 'reddit' && extra.includeHidden) {
+    rec.includeHidden = true;
+    rec.exportLog = !!extra.exportLog;
+  }
+  list.push(rec);
   settings = await saveSettings({ savedCreators: list });
 }
 async function touchCreator(username, platform) {
@@ -1599,7 +1810,12 @@ async function touchCreator(username, platform) {
 // `only`: optional [{ username, platform }] to sync just those.
 async function syncCreators(only) {
   const targets = only?.length ? settings.savedCreators.filter(c => only.some(o => sameCreator(c, o.username, o.platform))) : settings.savedCreators;
-  for (const c of targets) await startArchive({ username: c.username, platform: c.platform, kinds: c.kinds, incremental: true, auto: true });
+  for (const c of targets) {
+    await startArchive({
+      username: c.username, platform: c.platform, kinds: c.kinds, incremental: true, auto: true,
+      includeHidden: !!c.includeHidden, exportLog: !!c.exportLog,
+    });
+  }
   return { started: targets.length };
 }
 
@@ -2035,6 +2251,8 @@ const handlers = {
     linkTabSaw(tabId, records);
     // Routing may wait on image scans, so it runs after we've answered the page.
     serial(() => routePosts(records, fresh, tabId));
+    // Resolve linked RedGIFs & Imgur albums/pages in the background and push media back to the tab.
+    resolveLiveRedditExternal(records, tabId).catch(e => logProblem('reddit external', e));
     if (fresh.length) notifyUI();
     return { statuses: Object.fromEntries(records.map(p => [p.code, statusOf(p)])) };
   },
@@ -2138,8 +2356,9 @@ const handlers = {
     j.state = 'cancelled'; j.endedAt = Date.now();
     await setJobs(jobs);
     if (wasRunning) {
+      if (jobAborts.has(j.id)) { jobAborts.get(j.id).abort(); jobAborts.delete(j.id); }
       if (j.windowId) chrome.windows.remove(j.windowId).catch(() => {});
-      else chrome.tabs.remove(j.tabId).catch(() => {});
+      else if (j.tabId) chrome.tabs.remove(j.tabId).catch(() => {});
     }
     runNextJob();
     return { ok: true };
@@ -2161,7 +2380,81 @@ const handlers = {
     settings = await saveSettings({ savedCreators: settings.savedCreators.filter(c => !sameCreator(c, msg.username, msg.platform)) });
     return { ok: true };
   },
+  async toggleCreatorHidden(msg) {
+    const list = settings.savedCreators.map(c => {
+      if (!sameCreator(c, msg.username, msg.platform)) return c;
+      const nextHidden = !c.includeHidden;
+      return { ...c, includeHidden: nextHidden, exportLog: nextHidden ? (c.exportLog !== false) : false };
+    });
+    settings = await saveSettings({ savedCreators: list });
+    return { ok: true };
+  },
   async syncCreators(msg) { return syncCreators(msg.creators); },
+
+  async inspectRedditUser(msg) {
+    const username = PLATFORMS.reddit.parseUsername(msg.username);
+    if (!username) return { error: 'Enter a Reddit username or profile link' };
+    const requestId = msg.requestId || ('ri_' + Date.now().toString(36));
+    const ac = new AbortController();
+    inspectAborts.set(requestId, ac);
+    let lastProg = 0;
+    try {
+      const res = await fetchHiddenRedditProfile(username, {
+        maxPosts: Number(msg.maxPosts) || 250,
+        signal: ac.signal,
+        onProgress: (p) => {
+          const now = Date.now();
+          if (now - lastProg < 400 && p.phase === 'posts') return;
+          lastProg = now;
+          chrome.runtime.sendMessage({
+            type: 'redditInspectProgress',
+            requestId,
+            phase: p.phase,
+            posts: p.posts,
+            comments: p.comments,
+            sourceSummary: formatSourceSummary(p.sourceStats),
+          }).catch(() => {});
+        },
+      });
+      return {
+        requestId,
+        username,
+        posts: res.normalizedPosts,
+        comments: res.normalizedComments,
+        sourceStats: res.sourceStats,
+        sourceSummary: formatSourceSummary(res.sourceStats),
+        aborted: res.aborted,
+      };
+    } finally {
+      inspectAborts.delete(requestId);
+    }
+  },
+  async cancelRedditInspect(msg) {
+    if (msg.requestId && inspectAborts.has(msg.requestId)) {
+      inspectAborts.get(msg.requestId).abort();
+      inspectAborts.delete(msg.requestId);
+    } else {
+      for (const ac of inspectAborts.values()) ac.abort();
+      inspectAborts.clear();
+    }
+    return { ok: true };
+  },
+  async exportRedditInspect(msg) {
+    const username = PLATFORMS.reddit.parseUsername(msg.username);
+    if (!username) return { error: 'Missing username' };
+    const posts = Array.isArray(msg.posts) ? msg.posts : [];
+    const comments = Array.isArray(msg.comments) ? msg.comments : [];
+    const safeUser = String(username).replace(/[^\w.-]+/g, '_') || 'unknown';
+    const date = new Date().toISOString().slice(0, 10);
+    const exportDir = `SaveX/Reddit/${safeUser}`;
+    const base = `${exportDir}/_archive_${date}`;
+    const localPaths = await buildLocalMediaMap(username, [...posts, ...comments], exportDir);
+    const html = buildRedditTranscriptHtml(username, posts, comments, msg.sourceStats || {}, localPaths);
+    const json = buildRedditTranscriptJson(username, posts, comments, msg.sourceStats || {});
+    await saveText(`${base}.html`, html, 'text/html');
+    await saveText(`${base}.json`, json, 'application/json');
+    return { ok: true, path: `${base}.html` };
+  },
 
   async queueAction(msg) {
     const items = await db.getAll('queue');
@@ -2171,7 +2464,7 @@ const handlers = {
       const fresh = await db.getMany('posts', failed.map(i => i.postId));
       const retry = failed.map((i, n) => {
         const m = fresh[n]?.media?.[i.index];
-        return { ...i, url: m?.url || i.url, poster: m?.poster || i.poster, audioUrl: m?.audioUrl || i.audioUrl || null, state: 'pending', note: null };
+        return { ...i, url: m?.url || i.url, fallbackUrl: m?.fallbackUrl || i.fallbackUrl || null, poster: m?.poster || i.poster, audioUrl: m?.audioUrl || i.audioUrl || null, state: 'pending', note: null };
       });
       for (const it of retry) trackActive(it.postId, 1);
       await db.putMany('queue', retry);
@@ -2206,7 +2499,7 @@ const handlers = {
     if (!it || it.state === 'active' || it.state === 'pending') return { ok: false };
     const post = await db.get('posts', it.postId);
     const m = post?.media?.[it.index];
-    Object.assign(it, { url: m?.url || it.url, poster: m?.poster || it.poster, audioUrl: m?.audioUrl || it.audioUrl || null, state: 'pending', note: null });
+    Object.assign(it, { url: m?.url || it.url, fallbackUrl: m?.fallbackUrl || it.fallbackUrl || null, poster: m?.poster || it.poster, audioUrl: m?.audioUrl || it.audioUrl || null, state: 'pending', note: null });
     delete it.downloadId; delete it.needsOrigins; delete it.trail;
     trackActive(it.postId, 1);
     await db.put('queue', it);

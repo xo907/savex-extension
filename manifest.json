@@ -66,6 +66,11 @@
     "https://new.reddit.com/*",
     "https://sh.reddit.com/*",
     "https://*.redd.it/*",
+    "https://i.imgur.com/*",
+    "https://api.imgur.com/*",
+    "https://*.redgifs.com/*",
+    "https://arctic-shift.photon-reddit.com/*",
+    "https://api.pullpush.io/*",
     "https://www.tiktok.com/*",
     "https://m.tiktok.com/*",
     "https://*.tiktok.com/*",
@@ -73,7 +78,11 @@
     "https://*.tiktokcdn-us.com/*",
     "https://*.tiktokv.com/*",
     "https://*.tiktokv.us/*",
-    "https://*.ibyteimg.com/*"
+    "https://*.ibyteimg.com/*",
+    "https://bsky.app/*",
+    "https://*.bsky.app/*",
+    "https://*.bsky.network/*",
+    "https://media.tenor.com/*"
   ],
   "content_scripts": [
     {
@@ -237,6 +246,30 @@
       ],
       "js": [
         "src/platforms/tiktok/page.js",
+        "src/content/content.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://bsky.app/*"
+      ],
+      "js": [
+        "src/capture/core.js",
+        "src/platforms/bluesky/capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://bsky.app/*"
+      ],
+      "js": [
+        "src/platforms/bluesky/page.js",
         "src/content/content.js"
       ],
       "css": [

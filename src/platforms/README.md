@@ -60,9 +60,7 @@ globalThis.SaveXPage = {
   postSelector: 'article',         // outer element of each post
   isNested: (el) => false,         // true for posts embedded inside another post
   keyOf: (el) => shortcode,        // must equal `code` from capture.js
-  profileOf: (location) => username or null,  // enables the Archive button on profiles
-  profileAnchor: (username) => el, // the profile's name; the Archive button goes under the whole line it sits on
-  profileAnchorExact: false,       //   true: right after that element itself, not under its line
+  profileOf: (location) => username or null,  // on a profile, the panel's Creators tab fills it in
   // Optional placement hooks:
   saveBeside: (el) => element,     // the Save button sits just left of this element (e.g. the post's ⋯ or bookmark)
   clearTopRight: true,             // otherwise keep it left of whatever buttons sit in the post's top-right corner

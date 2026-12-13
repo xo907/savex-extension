@@ -29,7 +29,8 @@
 
   globalThis.SaveXPage = {
     platform: 'x',
-    postSelector: 'article',
+    // Feed/thread tweets are <article>; profile /media grid tiles are <li role="listitem"> wrapping a status link.
+    postSelector: 'article, li[role="listitem"]:has(a[href*="/status/"])',
     isNested: (el) => !!el.parentElement?.closest('article'), // a quoted post inside a post
     // Grok and ⋯ fill the post's top-right: the button is an icon at the end of the action row,
     // like X's own. If the row isn't there, it keeps left of the top-right buttons.

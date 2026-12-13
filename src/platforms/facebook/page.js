@@ -21,7 +21,17 @@
     if ((m = p.match(/\/videos\/(?:[^/]+\/)?(\d+)/))) return m[1];
     if (/^\/watch\/?$/.test(p) && q.get('v')) return q.get('v');
     if (/^\/photo(\.php)?\/?$/.test(p) && q.get('fbid')) return q.get('fbid');
+    if ((m = p.match(/^\/stories\/[^/]+\/([^/?#]+)/))) return m[1];
     return null;
+  }
+
+  function commentIdFromUrl(url) {
+    try {
+      const u = new URL(url, location.href);
+      if (!/(^|\.)facebook\.com$/.test(u.hostname)) return null;
+      const cid = u.searchParams.get('reply_comment_id') || u.searchParams.get('comment_id');
+      return cid && /^\d+$/.test(cid) ? 'c_' + cid : null;
+    } catch { return null; }
   }
 
   const POST = '[aria-posinset], [role="article"]';
@@ -71,14 +81,23 @@
   }
 
   const LIKE ='[role="button"][aria-label="Like"], [role="button"][aria-label="Remove Like"], [role="button"][aria-label="Unlike"], [role="button"][aria-label^="Like:"]';
+  const isCommentArticle = (el) => el.matches('[role="article"]') && !el.hasAttribute('aria-posinset') && !!el.parentElement?.closest(POST);
 
   globalThis.SaveXPage = {
     platform: 'facebook',
-    // Feed posts carry aria-posinset; comments are articles inside them.
+    // Feed posts carry aria-posinset; comments are [role="article"] inside them.
     postSelector: POST,
-    isNested: (el) => !!el.parentElement?.closest(POST),
-    // The first link to a post, photo or video (the post's own time link comes before what it shares).
+    isNested: (el) => !!el.parentElement?.closest(POST) && !isCommentArticle(el),
+    // For comments, look for comment_id=; for posts, look for the post's own link.
     keyOf(el) {
+      if (isCommentArticle(el)) {
+        for (const a of el.querySelectorAll('a[href*="comment_id="]')) {
+          if (a.closest('[role="article"]') !== el) continue;
+          const cid = commentIdFromUrl(a.getAttribute('href'));
+          if (cid) return cid;
+        }
+        return null;
+      }
       for (const a of el.querySelectorAll('a[href]')) {
         const code = codeFromUrl(a.getAttribute('href'));
         if (code) return code;
@@ -108,9 +127,18 @@
     // A post's top-right corner holds its own buttons (⋯, ✕): the Save button goes left of them.
     saveBeside: (el) => el.querySelector('[aria-label="Actions for this post"]'),
     clearTopRight: true, // other languages: left of whatever buttons sit in that corner
-    // Reels: the Like button of the reel on screen. A round Save button sits above it, at the top
-    // of the Like / Comment / Share column.
+    // Reels & Stories: round Save button beside the active video/story.
     railAnchor(loc) {
+      if (/^\/stories\/[^/]+\/[^/?#]+/.test(loc.pathname)) {
+        let best = null, area = 0;
+        for (const el of document.querySelectorAll('video, img')) {
+          const r = el.getBoundingClientRect();
+          if (r.width < 180 || r.height < 240) continue;
+          const a = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+          if (a > area) { area = a; best = el; }
+        }
+        return best;
+      }
       if (!/^\/(reel|reels)\/\d+/.test(loc.pathname)) return null;
       // The reel playing now: the biggest video on screen. Its column is just right of it.
       let video = null, area = 0;

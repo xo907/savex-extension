@@ -66,6 +66,7 @@
       </div>
       <div class="lib-meta">
         <span id="libCount"></span>
+        <select id="libPlatform" class="lib-plat" aria-label="Filter by site" hidden><option value="">All sites</option></select>
         <button class="link" id="selectAll">Select all</button>
       </div>
 
@@ -74,7 +75,7 @@
       <div class="empty" id="libEmpty" hidden>
         <h3>Save anything you scroll past</h3>
         <ol class="howto">
-          <li><b>Open a site</b><span>Threads, Instagram, Facebook, X, Reddit or TikTok.</span></li>
+          <li><b>Open a site</b><span>Threads, Instagram, Facebook, X, Reddit, TikTok or Bluesky.</span></li>
           <li><b>Press Save on a post</b><span>Or hover a post and press <span class="kbd">D</span>.</span></li>
           <li><b>Find it here</b><span>Files go to your Downloads folder, in <code>SaveX</code>.</span></li>
         </ol>
@@ -95,9 +96,14 @@
         <p class="muted">Every photo and video they've posted. Files you already have are skipped.</p>
         <div class="field-row">
           <select id="arPlatform" aria-label="Site"></select>
-          <div class="input-at"><span>@</span><input id="arUser" placeholder="username or profile link" autocomplete="off"></div>
+          <div class="input-at"><span id="arPrefix">@</span><input id="arUser" placeholder="username or profile link" autocomplete="off"></div>
+        </div>
+        <div class="rows ar-reddit" id="arRedditOpts" hidden>
+          <label class="set"><span class="txt"><b>Find hidden posts &amp; comments</b><small>Checks Reddit search, Arctic Shift &amp; PullPush for hidden or deleted history</small></span><input type="checkbox" class="switch" id="arHidden"></label>
+          <label class="set" id="arExportLogRow" hidden><span class="txt"><b>Save posts &amp; comments log</b><small>Searchable HTML + JSON archive (includes text &amp; deleted items)</small></span><input type="checkbox" class="switch" id="arExportLog" checked></label>
         </div>
         <button class="btn primary wide" id="arStart">Save everything</button>
+        <button class="btn wide ar-browse" id="arInspect" type="button" hidden>Browse hidden posts &amp; comments</button>
         <p class="error" id="arError" hidden></p>
         <details class="more">
           <summary>Options</summary>
@@ -274,6 +280,40 @@
       </div>
     </section>
 
+    <section data-view="reddit" class="view">
+      <div class="page-head">
+        <button class="back" data-back>Back</button>
+        <h2 id="rdTitle">Reddit history</h2>
+        <button class="link" id="rdAction" type="button">Refresh</button>
+      </div>
+      <div class="rd-status" id="rdStatus"></div>
+      <div class="progress indet" id="rdProg" hidden><i></i></div>
+      <div class="lib-bar">
+        <div class="seg" id="rdFilters">
+          <button data-v="all" class="on">All</button>
+          <button data-v="post">Posts</button>
+          <button data-v="comment">Comments</button>
+          <button data-v="hidden">Hidden</button>
+          <button data-v="deleted">Deleted</button>
+          <button data-v="media">Media</button>
+        </div>
+      </div>
+      <div class="rd-tools">
+        <select id="rdSub" aria-label="Subreddit"><option value="">All subreddits</option></select>
+        <div class="search rd-search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="rdQ" type="search" placeholder="Search titles, comments, links">
+        </div>
+      </div>
+      <div class="lib-meta"><span id="rdCount"></span></div>
+      <div class="rd-list" id="rdList"></div>
+      <div class="empty" id="rdEmpty" hidden><h3 id="rdEmptyTitle">Nothing found</h3><p class="muted" id="rdEmptyText"></p></div>
+      <div class="selbar rd-bar" id="rdBar" hidden>
+        <button class="btn sm" id="rdExport" type="button">Export HTML + JSON</button>
+        <button class="btn sm primary" id="rdSaveAll" type="button">Save visible media</button>
+      </div>
+    </section>
+
     <section data-view="activity" class="view">
       <div class="page-head"><button class="back" data-back>Back</button><h2>Downloads</h2></div>
       <div class="stats" id="stats"></div>
@@ -324,7 +364,7 @@
         <div class="more-body rows">
           <div class="set col"><span class="txt"><b>Posts</b></span><input class="field mono" data-s="feedTemplate" spellcheck="false"></div>
           <div class="set col"><span class="txt"><b>Whole profiles</b></span><input class="field mono" data-s="archiveTemplate" spellcheck="false"></div>
-          <div class="set col"><span class="txt"><small>Example: <span class="preview" id="namePreview"></span></small><small>Tokens: {platform} {username} {date} {time} {year} {month} {code} {id} {index} {type} {nsfw} {caption}</small></span></div>
+          <div class="set col"><span class="txt"><small>Example: <span class="preview" id="namePreview"></span></small><small>Tokens: {platform} {username} {date} {time} {year} {month} {code} {id} {index} {type} {postType} {nsfw} {caption}</small></span></div>
           <label class="set"><span class="txt"><b>Convert WebP to JPG</b></span><input type="checkbox" class="switch" data-s="webpToJpg"></label>
           <label class="set"><span class="txt"><b>Save post info</b><small>A .json with caption, stats and link</small></span><input type="checkbox" class="switch" data-s="sidecarJson"></label>
         </div>

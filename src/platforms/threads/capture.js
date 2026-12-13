@@ -16,6 +16,10 @@
       const g = u.findUrl(p.giphy_media_info, /\.(gif|webp|mp4)(\?|$)/i);
       if (g) media.push({ kind: 'gif', url: g, assetId: u.assetId(g), w: 0, h: 0, thumb: g });
     }
+    const audioSrc = p.audio?.audio_src || p.text_post_app_info?.audio?.audio_src;
+    if (typeof audioSrc === 'string' && /^https:\/\//.test(audioSrc)) {
+      media.push({ kind: 'audio', url: audioSrc, assetId: u.assetId(audioSrc), w: 0, h: 0, thumb: p.user?.profile_pic_url || null });
+    }
     return media;
   }
 

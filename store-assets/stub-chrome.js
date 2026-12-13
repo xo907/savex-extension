@@ -25,7 +25,7 @@
         { id: 'j1', username: 'peaks_and_paths', platform: 'instagram', state: 'running', phase: 'posts', found: 412, queued: 380, saved: 233, dupes: 41, errors: 0 },
         { id: 'j2', username: 'night.trains', platform: 'threads', state: 'done', result: 'caught-up', found: 96, queued: 12, saved: 12, dupes: 84, errors: 0 },
       ],
-      queueCounts: counts, hunt: { phase: 'idle', plan: [] }, leads: [], aiPending: 0, apiVersion: 4,
+      queueCounts: counts, hunt: { phase: 'idle', plan: [] }, leads: [], aiPending: 0, apiVersion: 5,
       engine: { running: 1, stalled: false }, indexSize: 1495, queue,
     };
   };

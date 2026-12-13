@@ -275,6 +275,9 @@ label.set { cursor: pointer; }
 .set b { font-weight: 600; }
 .set small { color: var(--mute); font-size: 12.5px; }
 .rows .set:last-child { border-bottom: 0; }
+.ar-reddit { margin: 2px 0 12px; border-top: 1px solid var(--line); }
+.ar-reddit .set { min-height: 46px; padding: 9px 0; }
+.ar-browse { margin-top: 8px; }
 .preview { color: var(--fg-2); font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
 
 /* ---------------------------------------------------------------- find new posts */
@@ -331,11 +334,13 @@ label.set { cursor: pointer; }
 .row .body b { display: block; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .body small { display: block; color: var(--mute); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .why.bad { color: var(--red); }
-.row .acts { display: flex; gap: 4px; flex: none; }
-.row .acts button { height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: var(--card-2); color: var(--fg-2); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.row .acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: none; max-width: 55%; }
+.row .acts button { height: 28px; padding: 0 9px; border: 0; border-radius: 8px; background: var(--card-2); color: var(--fg-2); font-size: 12px; font-weight: 600; cursor: pointer; }
 .row .acts button:hover { color: var(--fg); background: #262626; }
 .row .acts button.go { background: var(--fg); color: #000; }
 .row .acts button.go:hover { background: #fff; color: #000; }
+.row .acts button.on { color: var(--fg); background: var(--red-soft); box-shadow: inset 0 0 0 1px rgba(255, 45, 45, 0.45); }
+.row .src-line { color: var(--mute); font-size: 11.5px; margin-top: 2px; }
 .row.saved .body b::after { content: " · saved"; color: var(--mute); font-weight: 500; font-size: 12px; }
 .st { flex: none; font-size: 11.5px; font-weight: 700; color: var(--mute); }
 .st.active, .st.running { color: var(--fg); }
@@ -356,6 +361,7 @@ label.set { cursor: pointer; }
 .lib-bar .icon-btn.on { background: var(--fg); color: #000; }
 .lib-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 2px 10px; color: var(--mute); font-size: 12.5px; }
 .lib-meta:has(#libCount:empty) { display: none; }
+.lib-plat { width: auto; height: 28px; padding: 0 24px 0 10px; margin-left: auto; border-radius: 8px; font-size: 12px; font-weight: 600; background-position: right 7px center; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 10px; }
 .item { position: relative; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 230px; }
 .thumb { position: relative; aspect-ratio: 4 / 5; border-radius: 12px; overflow: hidden; background: var(--card); }
@@ -437,7 +443,7 @@ label.set { cursor: pointer; }
   main { max-width: 1100px; margin: 0 auto; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
   #linkForm, .lib-bar, #searchBox { max-width: 640px; margin-left: auto; margin-right: auto; }
-  section[data-view="archive"], section[data-view="rules"], section[data-view="activity"], section[data-view="settings"] { max-width: 600px; margin: 0 auto; }
+  section[data-view="archive"], section[data-view="rules"], section[data-view="activity"], section[data-view="settings"], section[data-view="reddit"] { max-width: 640px; margin: 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
@@ -504,3 +510,33 @@ label.set { cursor: pointer; }
   display: grid; place-items: center; cursor: zoom-in; opacity: .85; }
 .pg-zoom:hover { opacity: 1; background: rgba(0, 0, 0, .8); }
 .pg-zoom svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+
+/* Reddit hidden history browser */
+.page-head #rdAction { margin-left: auto; }
+.rd-status { margin: -10px 0 10px; color: var(--fg-2); font-size: 12.5px; line-height: 1.4; }
+.rd-tools { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.rd-tools select { width: auto; max-width: 46%; height: 40px; font-size: 13px; }
+.rd-search { flex: 1; margin-top: 0; height: 40px; }
+.rd-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 84px; }
+.rd-card { display: flex; flex-direction: column; gap: 7px; padding: 13px 14px; border-radius: var(--radius); background: var(--card); border: 1px solid var(--line); }
+.rd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11.5px; }
+.rd-b { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px; background: var(--card-2); color: var(--fg-2); font-weight: 700; font-size: 11px; }
+.rd-b.post { background: #1c2436; color: #93c5fd; }
+.rd-b.com { background: #241d31; color: #d8b4fe; }
+.rd-b.hid { background: var(--red-soft); color: #ff7b7b; }
+.rd-b.del { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+.rd-b.nsfw { background: var(--red); color: #fff; }
+.rd-b.src { color: var(--mute); font-weight: 600; }
+.rd-sp { flex: 1; }
+.rd-dt { color: var(--mute); }
+.rd-title { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.35; }
+.rd-body { font-size: 13px; color: #d4d4dc; line-height: 1.48; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: hidden; }
+.rd-body.open { max-height: none; }
+.rd-body.muted { color: var(--mute); font-style: italic; }
+.rd-media { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 2px; }
+.rd-thumb { position: relative; width: 92px; height: 92px; padding: 0; border: 0; border-radius: 9px; overflow: hidden; background: var(--card-2); cursor: pointer; }
+.rd-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rd-thumb .rd-vtag { position: absolute; left: 5px; bottom: 5px; padding: 1px 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.78); color: #fff; font-size: 10px; font-weight: 700; }
+.rd-foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+.rd-foot .link { margin-left: auto; }
+.rd-bar { gap: 8px; padding: 7px; }

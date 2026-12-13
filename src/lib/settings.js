@@ -199,6 +199,7 @@ export function renderFilename(template, post, item, ext) {
     id: post.id,
     index: item.index === 'meta' ? 'meta' : pad((item.index ?? 0) + 1),
     type: item.kind || 'meta',
+    postType: post.isReply ? 'comment' : 'post',
     caption: (post.caption || '').split('\n')[0].slice(0, 40) || 'untitled',
     nsfw: item.nsfw ? 'nsfw' : 'sfw',
   };

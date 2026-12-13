@@ -30,6 +30,7 @@
     if ((m = p.match(/\/videos\/(?:[^/]+\/)?(\d+)/))) return m[1];
     if (/^\/watch\/?$/.test(p) && q.get('v')) return q.get('v');
     if (/^\/photo(\.php)?\/?$/.test(p) && q.get('fbid')) return q.get('fbid');
+    if ((m = p.match(/^\/stories\/[^/]+\/([^/?#]+)/))) return m[1];
     return null;
   }
 
@@ -49,31 +50,46 @@
     if (typeof id !== 'string' || id.length < 16 || !/^[A-Za-z0-9+/]+=*$/.test(id)) return null;
     let s;
     try { s = atob(id); } catch { return null; }
-    if (s.startsWith('comment:')) return { comment: true };
+    if (s.startsWith('comment:')) {
+      const cm = s.match(/^comment:[^_]+_(\d+)/);
+      return { comment: true, commentId: cm ? cm[1] : null };
+    }
     const m = s.match(/^S:_I(\d+):(?:VK:)?(\d+)/);
     return m ? { owner: m[1], key: m[2] } : null;
   }
 
   function storyOf(o) {
     const d = decodeId(o.id);
-    if (d?.comment) return { comment: true };
+    if (d?.comment) return d;
     if (d) return d;
     if (typeof o.post_id === 'string' && /^\d+$/.test(o.post_id)) return { key: o.post_id };
+    // Facebook Stories card node (e.g. inside unified_stories)
+    if (o.__typename === 'Story' && typeof o.id === 'string' && o.id.length >= 6 && (o.story_card_info || o.attachments?.length) && !o.feedback?.id) {
+      return { key: 'st_' + o.id.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 48), story: true, rawId: o.id };
+    }
     return null;
   }
 
   const big = (...imgs) => imgs.filter(i => i?.uri).sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0))[0];
 
-  // Best progressive (video + sound in one file) address: [url, quality], HD = 2, SD = 1.
+  // Best video address: prefers HD/4K DASH (video + audio muxed) over progressive HD over SD.
   function videoUrl(o) {
     const legacy = o.videoDeliveryLegacyFields || o;
-    const prog = o.videoDeliveryResponseFragment?.videoDeliveryResponseResult?.progressive_urls;
-    const hd = Array.isArray(prog) ? prog.find(p => /hd/i.test(p?.metadata?.quality || ''))?.progressive_url : null;
-    const any = Array.isArray(prog) ? prog.find(p => p?.progressive_url)?.progressive_url : null;
-    const best = legacy.browser_native_hd_url || o.playable_url_quality_hd || hd;
-    if (best) return [best, 2];
-    const sd = legacy.browser_native_sd_url || o.playable_url || any;
-    return sd ? [sd, 1] : [null, 0];
+    const result = o.videoDeliveryResponseFragment?.videoDeliveryResponseResult;
+    const prog = result?.progressive_urls;
+    const hd = legacy.browser_native_hd_url || o.playable_url_quality_hd
+      || (Array.isArray(prog) ? prog.find(p => /hd/i.test(p?.metadata?.quality || ''))?.progressive_url : null);
+    const sd = legacy.browser_native_sd_url || o.playable_url
+      || (Array.isArray(prog) ? prog.find(p => p?.progressive_url)?.progressive_url : null);
+    const dashXml = result?.dash_manifests?.[0]?.manifest_xml || legacy.dash_manifest_xml_string
+      || o.dash_manifest_xml_string || o.dash_manifest || o.playable_dash_manifest || null;
+    const dash = dashXml && util?.dashMedia ? util.dashMedia(dashXml) : null;
+    if (dash?.url && (dash.h >= 720 || dash.w >= 1280 || !hd)) {
+      return { url: dash.url, fallbackUrl: hd || sd || undefined, audioUrl: dash.audioUrl, w: dash.w || null, h: dash.h || null, rank: (dash.h >= 720 || dash.w >= 1280) ? 3 : 1.5 };
+    }
+    if (hd) return { url: hd, fallbackUrl: sd && sd !== hd ? sd : undefined, rank: 2 };
+    if (dash?.url) return { url: dash.url, fallbackUrl: sd || undefined, audioUrl: dash.audioUrl, w: dash.w || null, h: dash.h || null, rank: 1.5 };
+    return sd ? { url: sd, rank: 1 } : { url: null, rank: 0 };
   }
 
   // Fragments repeat the same photo/video at different sizes: keep the best address seen and
@@ -84,7 +100,10 @@
     let changed = false;
     if (m.url && rank > (old.rank || 0)) {
       old.url = m.url; old.rank = rank; changed = true;
-      if (m.kind === 'image') { old.w = m.w; old.h = m.h; }
+      old.audioUrl = m.audioUrl || undefined;
+      old.fallbackUrl = m.fallbackUrl || undefined;
+      if (m.w) old.w = m.w;
+      if (m.h) old.h = m.h;
     }
     for (const k of ['kind', 'w', 'h', 'thumb']) if (old[k] == null && m[k] != null) { old[k] = m[k]; changed = true; }
     return changed;
@@ -92,7 +111,7 @@
 
   function post(key) {
     let p = posts.get(key);
-    if (!p) posts.set(key, p = { owner: null, actor: null, time: 0, text: '', url: null, media: [] });
+    if (!p) posts.set(key, p = { owner: null, actor: null, time: 0, text: '', url: null, media: [], isReply: false, isStory: false, rawId: null });
     return p;
   }
 
@@ -114,16 +133,32 @@
       let ctx = ctx0, inAttach = attach0;
 
       const s = storyOf(o);
-      if (s?.comment || o.__typename === 'Comment') ctx = null;
-      else if (s) {
+      if (s?.comment || o.__typename === 'Comment') {
+        const cid = o.legacy_fbid || s?.commentId || (typeof o.url === 'string' ? (o.url.match(/[?&]comment_id=(\d+)/) || [])[1] : null);
+        if (cid && (o.attachments?.length || o.preferred_body || o.body)) {
+          ctx = 'c_' + cid;
+          const p = post(ctx);
+          const before = JSON.stringify(p);
+          p.isReply = true;
+          if (o.author?.id) p.actor = p.actor || String(o.author.id);
+          if (typeof o.created_time === 'number') p.time = p.time || o.created_time;
+          const txt = o.body?.text || o.preferred_body?.text || '';
+          if (txt.length > p.text.length) p.text = txt;
+          if (typeof o.url === 'string' && !p.url) p.url = o.url;
+          if (JSON.stringify(p) !== before) touched.add(ctx);
+        } else {
+          ctx = null;
+        }
+      } else if (s) {
         ctx = s.key;
         const p = post(ctx);
         const before = JSON.stringify(p);
         if (s.owner) p.owner = p.owner || s.owner;
+        if (s.story) { p.isStory = true; p.rawId = s.rawId || p.rawId; }
         if (typeof o.creation_time === 'number') p.time = p.time || o.creation_time;
         if (typeof o.message?.text === 'string' && o.message.text.length > p.text.length) p.text = o.message.text;
         for (const u of [o.wwwURL, o.permalink_url, o.url]) if (typeof u === 'string' && !p.url && codeFromUrl(u) && !/comment_id=/.test(u)) p.url = u.split('?')[0];
-        const a = Array.isArray(o.actors) ? o.actors[0] : null;
+        const a = Array.isArray(o.actors) ? o.actors[0] : (o.story_bucket_owner || o.owner || null);
         if (a?.id) p.actor = p.actor || String(a.id);
         if (JSON.stringify(p) !== before) touched.add(ctx);
       }
@@ -149,12 +184,12 @@
         if (img && mergeMedia(id, { kind: 'image', url: img.uri, w, h, thumb: o.photo_image?.uri || img.uri }, w * h || 1)) touched.add('m:' + id);
         const home = (inAttach && ctx) || owningStory(o.creation_story) || owningStory(o.container_story);
         if (addMediaTo(home, id)) touched.add(home);
-      } else if (o.__typename === 'Video' ? o.id : /^\d+$/.test(o.id || '') && typeof o.publish_time === 'number' && (o.creation_story || o.videoDeliveryLegacyFields)) {
+      } else if (o.__typename === 'Video' ? o.id : /^\d+$/.test(o.id || '') && typeof o.publish_time === 'number' && (o.creation_story || o.videoDeliveryLegacyFields || o.videoDeliveryResponseFragment)) {
         // Videos (listings leave out __typename but keep publish_time and the post).
         const id = String(o.id);
-        const [url, q] = videoUrl(o);
+        const v = videoUrl(o);
         const thumb = o.preferred_thumbnail?.image?.uri || o.thumbnailImage?.uri || o.image?.uri || null;
-        if (mergeMedia(id, { kind: 'video', url, w: o.width || null, h: o.height || null, thumb }, q)) touched.add('m:' + id);
+        if (mergeMedia(id, { kind: 'video', url: v.url, fallbackUrl: v.fallbackUrl, audioUrl: v.audioUrl, w: v.w || o.width || null, h: v.h || o.height || null, thumb }, v.rank)) touched.add('m:' + id);
         const home = (inAttach && ctx) || owningStory(o.creation_story) || owningStory(o.container_story);
         if (addMediaTo(home, id)) touched.add(home);
         if (home && !media.get(id).kind) media.get(id).kind = 'video';
@@ -163,16 +198,16 @@
           if (!p.time && typeof o.publish_time === 'number') { p.time = o.publish_time; touched.add(home); }
           if (!p.owner && o.owner?.id) { p.owner = String(o.owner.id); touched.add(home); }
         }
-      } else if (o.id && (o.browser_native_hd_url || o.browser_native_sd_url)) {
+      } else if (o.id && (o.browser_native_hd_url || o.browser_native_sd_url || o.dash_manifest_xml_string || o.videoDeliveryResponseFragment)) {
         // Video addresses delivered on their own (no __typename).
-        const [url, q] = videoUrl(o);
-        if (mergeMedia(String(o.id), { kind: 'video', url }, q)) touched.add('m:' + o.id);
+        const v = videoUrl(o);
+        if (v.url && mergeMedia(String(o.id), { kind: 'video', url: v.url, fallbackUrl: v.fallbackUrl, audioUrl: v.audioUrl, w: v.w || null, h: v.h || null }, v.rank)) touched.add('m:' + o.id);
       }
 
       for (const k in o) {
         const v = o[k];
         if (!v || typeof v !== 'object') continue;
-        // Comments and their photos are not part of the post.
+        // Comments are walked in their own isolated context (never attached to the parent post).
         if (/comment/i.test(k)) { stack.push([v, null, false, depth + 1]); continue; }
         // A shared post: remembered so a share without media of its own saves the original's.
         if (k === 'attached_story' && ctx) {
@@ -206,23 +241,25 @@
     } else if (!items.length && p.shared) {
       items = itemsOf(posts.get(p.shared)); // a share: save what was shared
     }
+    if (p.isReply && !items.length) return null; // only emit media-bearing comments
     if (!items.length && !p.text) return null;
     const ownerId = p.owner || p.actor || '';
     const who = people.get(ownerId) || people.get(p.actor || '') || {};
     const username = who.slug || (p.url && slugFromUrl(p.url)) || ownerId;
     if (!username) return null;
-    const url = p.url || `https://www.facebook.com/${key}`;
-    const code = codeFromUrl(url) || id;
-    const keys = [...new Set([key, id, ...items.map(([mid]) => mid)])].filter(k => k !== code);
+    const url = p.url || (p.isStory && p.rawId ? `https://www.facebook.com/stories/${ownerId || username}/${p.rawId}/` : `https://www.facebook.com/${key}`);
+    const code = p.isReply ? key : (codeFromUrl(url) || id);
+    const keys = [...new Set([key, id, p.rawId, ...items.map(([mid]) => mid)].filter(Boolean))].filter(k => k !== code);
     return [id, {
       code, url, keys,
       user: { username, pk: ownerId, fullName: who.name || '', verified: false, pic: who.pic || '' },
       caption: p.text,
       takenAt: (p.time || 0) * 1000,
       likeCount: null, replyCount: null, repostCount: null,
-      isReply: false, isQuote: !!p.shared, sensitive: false, spoiler: false, altText: '',
+      isReply: !!p.isReply, isQuote: !!p.shared, isStory: !!p.isStory, sensitive: false, spoiler: false, altText: '',
       media: items.map(([mid, m]) => ({
-        kind: m.kind, url: m.url, assetId: m.kind === 'image' ? (u.assetId(m.url) || mid) : mid,
+        kind: m.kind, url: m.url, fallbackUrl: m.fallbackUrl, audioUrl: m.audioUrl,
+        assetId: m.kind === 'image' ? (u.assetId(m.url) || mid) : mid,
         w: m.w || 0, h: m.h || 0, thumb: m.thumb || (m.kind === 'image' ? m.url : null), poster: m.kind === 'video' ? m.thumb || null : undefined,
       })),
     }];
@@ -267,7 +304,7 @@
       lookups.set(id, 'running'); running++;
       videoPage(id).catch(() => null).then((found) => {
         running--; lookups.set(id, 'done');
-        if (found?.[0]) mergeMedia(id, { kind: 'video', url: found[0] }, found[1]);
+        if (found?.url) mergeMedia(id, { kind: 'video', url: found.url, fallbackUrl: found.fallbackUrl, audioUrl: found.audioUrl, w: found.w || null, h: found.h || null }, found.rank);
         // Send every post that was waiting on this video and now has nothing else outstanding.
         for (const [key, p] of posts) {
           if (!p.media.includes(id) || unresolved(p).length) continue;
@@ -287,7 +324,7 @@
     try {
       const res = await fetch(`/watch/?v=${id}`, { credentials: 'include', headers: { accept: 'text/html' }, signal: ctl.signal });
       const html = await res.text();
-      let best = [null, 0];
+      let best = { url: null, rank: 0 };
       for (const m of html.matchAll(/<script type="application\/json"[^>]*>([\s\S]*?)<\/script>/g)) {
         if (!m[1].includes(id)) continue;
         let doc;
@@ -298,17 +335,17 @@
           if (!o || typeof o !== 'object') continue;
           if (String(o.id ?? o.videoId ?? o.video_id ?? '') === id) {
             const found = videoUrl(o);
-            if (found[1] > best[1]) best = found;
+            if (found.rank > best.rank) best = found;
           }
           for (const k in o) if (o[k] && typeof o[k] === 'object') stack.push(o[k]);
         }
       }
-      if (best[0]) return best;
+      if (best.url) return best;
       const at = html.indexOf(`"${id}"`);
       if (at < 0) return null;
       const near = html.slice(at, at + 20000);
       const m = near.match(/"browser_native_hd_url":"([^"]+)"/) || near.match(/"browser_native_sd_url":"([^"]+)"/);
-      return m ? [JSON.parse(`"${m[1]}"`), /hd_url/.test(m[0]) ? 2 : 1] : null;
+      return m ? { url: JSON.parse(`"${m[1]}"`), rank: /hd_url/.test(m[0]) ? 2 : 1 } : null;
     } finally {
       clearTimeout(timer);
     }

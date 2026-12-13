@@ -101,8 +101,23 @@
     scheduleDecorate();
   }
 
-  chrome.runtime.onMessage.addListener((msg) => {
+  chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
+    // The panel's Creators tab asks whose profile this is, to fill in "Save a whole profile".
+    if (msg?.type === 'profileHere') {
+      let username = null;
+      try { username = PAGE?.profileOf?.(location) || null; } catch { /* not a profile */ }
+      reply({ platform: PAGE?.platform, username });
+      return;
+    }
     if (msg?.type === 'postStatus') applyStatuses(msg.statuses || {});
+    if (msg?.type === 'postMedia') {
+      for (const p of msg.posts || []) {
+        if (!p?.code) continue;
+        posts.set(p.code, p);
+        for (const k of p.keys || []) aliases.set(k, p.code);
+      }
+      scheduleDecorate();
+    }
     if (msg?.type === 'toast') toast(msg.text, msg.tone);
   });
 
@@ -298,7 +313,7 @@
     if (styledRoots.has(root)) return;
     styledRoots.add(root);
     const s = document.createElement('style');
-    s.textContent = '.ts-inrow{cursor:pointer;gap:4px}.ts-inrow svg{width:16px;height:16px;flex:none;color:#ff0000}'
+    s.textContent = '.ts-inrow{cursor:pointer;gap:4px;display:inline-flex;align-items:center;flex:none}.ts-inrow svg{width:16px;height:16px;flex:none;color:#ff0000}'
       + '.ts-inrow span{white-space:nowrap}.ts-inrow:hover{background:#ff0000!important;color:#fff!important}.ts-inrow:hover svg{color:#fff}'
       // A row of bare icons (X): a round icon button, as big as the icon beside it (--ts-icon), centred
       // on the row and taking no more room than that icon.
@@ -374,6 +389,11 @@
 
   // A post's own page may have no post container to put the button on (Instagram, logged
   // out); then a "Save post" button sits in the bottom-right corner instead.
+  const inViewport = (el) => {
+    if (!el?.isConnected) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  };
   let pagePill = null;
   function decoratePostPage() {
     if (ui.saveButtons === 'off') { rail?.remove(); rail = null; pagePill?.remove(); pagePill = null; return; }
@@ -386,8 +406,10 @@
     if (decorateRail(railCode && railAnchor(), railCode)) { pagePill?.remove(); pagePill = null; return; }
     const post = code && findPost(code);
     if (post) code = post.code;
+    // Show the floating Save pill whenever the post's inline Save button isn't visible on screen
+    // (e.g. a logged-out post page, or a long text+image Reddit post whose action row is way below the fold).
     const inline = code && [...document.querySelectorAll('[data-ts-code]')].some(c => c.dataset.tsCode === code
-      && (c.querySelector(':scope > .ts-btn') || rowBtns.get(c))?.getClientRects().length); // drawn, not just present
+      && inViewport(c.querySelector(':scope > .ts-btn') || rowBtns.get(c)));
     if (!post || !post.media?.length || inline) { pagePill?.remove(); pagePill = null; return; }
     if (!pagePill) {
       pagePill = document.createElement('button');
@@ -466,6 +488,15 @@
     scheduleDecorate();
   }
   if (document.body) startDom(); else document.addEventListener('DOMContentLoaded', startDom);
+  // Shadow-DOM action rows (e.g. Reddit's <rpl-action-bar> and <shreddit-comment-action-row>)
+  // hydrate and re-render outside document.body's MutationObserver, and scrolling changes whether
+  // a tall post's inline button is on screen.
+  let scrollDecoTimer = null;
+  window.addEventListener('scroll', () => {
+    if (scrollDecoTimer) return;
+    scrollDecoTimer = setTimeout(() => { scrollDecoTimer = null; scheduleDecorate(); }, 180);
+  }, { passive: true });
+  setInterval(() => { if (!document.hidden && PAGE?.saveInRow) scheduleDecorate(); }, 1200);
 
   // ---------- Archive button on profile pages ----------
   // Sits in the profile header under the creator's name (the adapter finds the spot).

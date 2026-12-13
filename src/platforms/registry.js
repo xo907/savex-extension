@@ -67,9 +67,12 @@ export const PLATFORMS = {
     matches: ['https://www.reddit.com/*', 'https://old.reddit.com/*', 'https://new.reddit.com/*', 'https://sh.reddit.com/*'],
     hostRx: /^https:\/\/((www|old|new|sh|np|m)\.)?reddit\.com\//,
     home: 'https://www.reddit.com/',
-    postUrl: (username, code) => `https://www.reddit.com/comments/${code}/`,
+    postUrl: (username, code) => {
+      const m = String(code || '').match(/^c_([a-z0-9]+)_([a-z0-9]+)$/i);
+      return m ? `https://www.reddit.com/comments/${m[1]}/_/${m[2]}/` : `https://www.reddit.com/comments/${code}/`;
+    },
     profileUrl: (username) => `https://www.reddit.com/user/${username}/submitted/`,
-    repliesUrl: null,
+    repliesUrl: (username) => `https://www.reddit.com/user/${username}/comments/`,
     searchUrl: (query, { recent = false } = {}) => `https://www.reddit.com/search/?q=${encodeURIComponent(query)}${recent ? '&sort=new' : ''}`,
     parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?([a-z0-9-]+\.)*reddit\.com\/(user|u)\//i, '').replace(/^\/?u\//, '').replace(/^@/, '').split(/[/?#]/)[0],
   },
@@ -86,6 +89,18 @@ export const PLATFORMS = {
     parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?([a-z0-9-]+\.)*tiktok\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0],
     // TikTok's video servers only answer requests that carry its cookies and come "from" tiktok.com.
     mediaFetch: { cookies: true, referer: 'https://www.tiktok.com/', hosts: ['tiktok.com', 'tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokv.com', 'tiktokv.us', 'ibyteimg.com'] },
+  },
+  bluesky: {
+    id: 'bluesky',
+    name: 'Bluesky',
+    matches: ['https://bsky.app/*'],
+    hostRx: /^https:\/\/bsky\.app\//,
+    home: 'https://bsky.app/',
+    postUrl: (username, code) => `https://bsky.app/profile/${username}/post/${code}`,
+    profileUrl: (username) => `https://bsky.app/profile/${username}`,
+    repliesUrl: null,
+    searchUrl: (query) => `https://bsky.app/search?q=${encodeURIComponent(query)}`,
+    parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?bsky\.app\/profile\//i, '').replace(/^@/, '').split(/[/?#]/)[0],
   },
 };
 
@@ -135,8 +150,11 @@ const POST_LINKS = {
   },
   instagram: {
     host: /^https:\/\/(?:www\.|m\.)?instagram\.com(?:\/|$)/,
-    posts: [/^https:\/\/(?:www\.|m\.)?instagram\.com\/(?:([A-Za-z0-9._]+)\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/],
-    url: (_user, code) => `https://www.instagram.com/p/${code}/`,
+    posts: [
+      /^https:\/\/(?:www\.|m\.)?instagram\.com\/(?:([A-Za-z0-9._]+)\/)?(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/,
+      /^https:\/\/(?:www\.|m\.)?instagram\.com\/stories\/([A-Za-z0-9._]+)\/(\d+)/,
+    ],
+    url: (user, code) => /^\d{10,}$/.test(code) && user ? `https://www.instagram.com/stories/${user}/${code}/` : `https://www.instagram.com/p/${code}/`,
     login: /instagram\.com\/(?:accounts\/login|challenge)/,
   },
   facebook: {
@@ -161,7 +179,7 @@ const POST_LINKS = {
     login: /(?:x|twitter)\.com\/i\/flow\/login/,
   },
   reddit: {
-    host: /^https:\/\/(?:(?:(?:www|old|new|np|m|sh)\.)?reddit\.com|redd\.it|v\.redd\.it)(?:\/|$)/,
+    host: /^https:\/\/(?:(?:(?:www|old|new|np|m|sh)\.)?reddit\.com|redd\.it|v\.redd\.it|media\.redd\.it)(?:\/|$)/,
     posts: [new RegExp(RD + String.raw`(?:r|u|user)/[^/]+/comments/()([a-z0-9]{4,10})`), new RegExp(RD + String.raw`comments/()([a-z0-9]{4,10})`), /^https:\/\/redd\.it\/()([a-z0-9]{4,10})\/?(?:[?#].*)?$/],
     url: (_user, code) => `https://www.reddit.com/comments/${code}/`,
     login: /reddit\.com\/(?:login|account\/login)/,
@@ -171,6 +189,12 @@ const POST_LINKS = {
     posts: [/^https:\/\/(?:www\.|m\.)?tiktok\.com\/@([A-Za-z0-9._]{2,24})\/(?:video|photo)\/(\d{8,})/, /^https:\/\/(?:www\.|m\.)?tiktok\.com\/()(?:v|embed(?:\/v2)?)\/(\d{8,})/],
     url: (user, code) => user ? `https://www.tiktok.com/@${user}/video/${code}` : `https://www.tiktok.com/embed/v2/${code}`,
     login: /tiktok\.com\/login/,
+  },
+  bluesky: {
+    host: /^https:\/\/bsky\.app(?:\/|$)/,
+    posts: [/^https:\/\/bsky\.app\/profile\/([^/]+)\/post\/([A-Za-z0-9]+)/],
+    url: (user, code) => `https://bsky.app/profile/${user}/post/${code}`,
+    login: /bsky\.app\/login/,
   },
 };
 

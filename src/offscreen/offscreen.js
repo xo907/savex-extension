@@ -53,8 +53,12 @@ async function fetchBlob(url, withCookies = false, onBytes) {
 // Adds the sound track at audioUrl (or a sibling with another bitrate name) to a video, like the
 // Android app does. A video whose sound can't be found or joined is kept silent.
 async function addSound(videoBuf, audioUrl, withCookies) {
+  const isReddit = /^https:\/\/v\.redd\.it\//i.test(audioUrl);
   const base = audioUrl.replace(/\/[^/]*$/, '');
-  for (const u of [...new Set([audioUrl, `${base}/DASH_AUDIO_64.mp4`, `${base}/DASH_audio.mp4`, `${base}/audio`])]) {
+  const candidates = isReddit
+    ? [...new Set([audioUrl, `${base}/CMAF_AUDIO_128.mp4`, `${base}/CMAF_AUDIO_64.mp4`, `${base}/DASH_AUDIO_128.mp4`, `${base}/DASH_AUDIO_64.mp4`, `${base}/DASH_audio.mp4`, `${base}/audio`])]
+    : [audioUrl];
+  for (const u of candidates) {
     let audio;
     try { audio = await (await fetchBlob(u, withCookies)).arrayBuffer(); } catch { continue; }
     try { return new Blob([muxAV(new Uint8Array(videoBuf), new Uint8Array(audio))], { type: 'video/mp4' }); }
@@ -140,14 +144,20 @@ function pullFail({ id, error }) { pullEntry(id).reject(new Error(error || 'The 
 // `stream` ('hls' | 'dash'): url is a playlist, put together into one MP4 (lib/streams.js).
 // `pull`: the id of a file a page is sending (above).
 // `web`: from any site (not one of the platforms): what it is is told from its bytes.
-async function fetchHash({ url, kind, poster, audioUrl, convertJpg, withCookies, stream, web, pull, key, viaTab }) {
+async function fetchHash({ url, fallbackUrl, kind, poster, audioUrl, convertJpg, withCookies, stream, web, pull, key, viaTab }) {
   inflight++;
   const report = progressReporter(key);
   try {
     let blob;
     if (pull) { const e = pullEntry(pull); e.onBytes = report; try { blob = await e.done; } finally { pulls.delete(pull); } }
     else if (stream) blob = await saveStream({ url, type: stream, withCookies, onBytes: (n) => report(n, 0), fetcher: viaTab ? (u, r) => viaPage(viaTab, u, r) : null });
-    else blob = await fetchBlob(url, withCookies, report);
+    else {
+      try { blob = await fetchBlob(url, withCookies, report); }
+      catch (e) {
+        if (!fallbackUrl || fallbackUrl === url) throw e;
+        blob = await fetchBlob(fallbackUrl, withCookies, report);
+      }
+    }
     report(blob.size, blob.size, 'process', true);
     let bytes = await blob.arrayBuffer();
     if (web && !stream) {

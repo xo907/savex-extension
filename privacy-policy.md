@@ -15,7 +15,7 @@ server at `keys.xo.st`, and sign-up on **xo.st**. They are made by XO.ST ("we", 
 
 ## The SaveX browser extension
 
-**What it handles on your computer.** On Threads, Instagram, Facebook, X, Reddit and TikTok, SaveX reads
+**What it handles on your computer.** On Threads, Instagram, Facebook, X, Reddit, TikTok and Bluesky, SaveX reads
 the post information those pages already load (captions, creators' names, and the addresses of photos and
 videos). It uses that information to show Save buttons and to build your library. What stays in your browser, on your computer:
 - your library of posts you've seen;
@@ -54,8 +54,12 @@ that ships inside the extension. Images are never uploaded anywhere for it.
 **What is sent to us.** Nothing. The SaveX browser extension does not require a key or account and does not send any data to our servers.
 
 **The sites you save from.** To save a post, SaveX loads it and downloads its files from that site's
-servers, much as your browser does when you view it. Those sites' own privacy policies apply to what they
-see.
+servers, much as your browser does when you view it. On Reddit, SaveX also resolves linked images and
+videos hosted on Imgur (`imgur.com`, `i.imgur.com`) and RedGIFs (`redgifs.com`). If you explicitly use
+Reddit's *Find hidden posts & comments* archive or *Browse hidden posts & comments*, SaveX queries the
+public Reddit archive services **Arctic Shift** (`arctic-shift.photon-reddit.com`) and **PullPush**
+(`api.pullpush.io`) with the Reddit username you enter; those services are never contacted during normal
+browsing. Those sites' and services' own privacy policies apply to what they see.
 
 ## The SaveX Android app
 

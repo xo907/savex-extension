@@ -44,13 +44,59 @@
         return last.replace(/\.[a-z0-9]+$/i, '') || null;
       } catch { return null; }
     },
+    // Inline DASH manifest XML (Instagram Reels, Facebook HD videos) -> highest-res MP4 + audio URLs.
+    dashMedia(xml) {
+      if (typeof xml !== 'string' || !xml.includes('<MPD') || typeof DOMParser === 'undefined') return null;
+      try {
+        const doc = new DOMParser().parseFromString(xml, 'application/xml');
+        if (doc.getElementsByTagNameNS('*', 'ContentProtection').length) return null;
+        const kids = (el, name) => [...(el?.children || [])].filter(c => c.localName === name);
+        const period = kids(doc.documentElement, 'Period')[0];
+        if (!period) return null;
+        let bestV = null, bestA = null;
+        for (const set of kids(period, 'AdaptationSet')) {
+          for (const rep of kids(set, 'Representation')) {
+            if (kids(rep, 'SegmentTemplate').length || kids(rep, 'SegmentList').length || kids(set, 'SegmentTemplate').length) continue;
+            const base = kids(rep, 'BaseURL')[0]?.textContent?.trim();
+            if (!base || !/^https:\/\//.test(base)) continue;
+            const mime = rep.getAttribute('mimeType') || set.getAttribute('mimeType') || '';
+            const ctype = set.getAttribute('contentType') || mime.split('/')[0];
+            if (!/mp4/i.test(mime)) continue;
+            const bw = Number(rep.getAttribute('bandwidth')) || 0;
+            if (ctype === 'video') {
+              const w = Number(rep.getAttribute('width')) || 0;
+              const h = Number(rep.getAttribute('height')) || 0;
+              const avc = /^avc/i.test(rep.getAttribute('codecs') || '');
+              const score = (w * h) * 10 + (avc ? 1 : 0);
+              const prev = bestV ? (bestV.w * bestV.h) * 10 + (bestV.avc ? 1 : 0) : -1;
+              if (score > prev || (score === prev && bw > bestV.bw)) bestV = { url: base, w, h, bw, avc };
+            } else if (ctype === 'audio') {
+              if (!bestA || bw > bestA.bw) bestA = { url: base, bw };
+            }
+          }
+        }
+        if (!bestV) return null;
+        return { url: bestV.url, audioUrl: bestA?.url || undefined, w: bestV.w, h: bestV.h };
+      } catch { return null; }
+    },
     // Photos/videos of one Meta media node (Threads, Instagram and Facebook share this shape).
     // Logged-out pages may omit candidate sizes, so the original dimensions are the fallback.
     metaMedia(node) {
       const img = util.bestImage(node.image_versions2?.candidates);
       const thumb = util.thumbImage(node.image_versions2?.candidates);
       const vid = util.bestVideo(node.video_versions);
+      const dash = util.dashMedia(node.video_dash_manifest);
       const w0 = node.original_width || 0, h0 = node.original_height || 0;
+      const vidPx = (vid?.width || 0) * (vid?.height || 0);
+      const dashPx = (dash?.w || 0) * (dash?.h || 0);
+      if (dash && (!vid?.url || (dashPx > vidPx && dashPx > 0))) {
+        return [{
+          kind: 'video', url: dash.url, fallbackUrl: vid?.url || undefined, audioUrl: dash.audioUrl,
+          assetId: util.assetId(vid?.url || dash.url),
+          w: dash.w || w0, h: dash.h || h0,
+          thumb: thumb?.url || img?.url || node.display_uri || null, poster: img?.url || node.display_uri || null,
+        }];
+      }
       if (vid?.url) {
         return [{
           kind: 'video', url: vid.url, assetId: util.assetId(vid.url),
@@ -154,16 +200,44 @@
 
   const interesting = (url) => adapters.length === 0 || adapters.some(a => a.requestRx.test(url));
 
-  // fetch hook
-  const origFetch = window.fetch;
-  window.fetch = async function (...args) {
-    const res = await origFetch.apply(this, args);
-    try {
+  // fetch hook (installed on register() unless the adapter sets noFetchHook, which avoids
+  // attributing unrelated page fetch warnings like Reddit's preload-head to the extension).
+  let fetchHooked = false;
+  function hookFetch() {
+    if (fetchHooked) return;
+    fetchHooked = true;
+    const origFetch = window.fetch;
+    window.fetch = function (...args) {
       const url = typeof args[0] === 'string' ? args[0] : args[0]?.url || '';
-      if (interesting(url)) res.clone().text().then(t => parseText(t, 'fetch')).catch(() => {});
-    } catch { /* never break the page */ }
-    return res;
-  };
+      const p = origFetch.apply(this, args);
+      if (interesting(url)) {
+        p.then(res => { try { res.clone().text().then(t => parseText(t, 'fetch')).catch(() => {}); } catch { /* ignore */ } }, () => {});
+      }
+      return p;
+    };
+  }
+
+  // Response body hook for adapters with noFetchHook: observes matching fetch responses without
+  // placing core.js on the stack of window.fetch() calls.
+  let resHooked = false;
+  function hookResponse() {
+    if (resHooked || typeof Response === 'undefined') return;
+    resHooked = true;
+    const origText = Response.prototype.text;
+    const origJson = Response.prototype.json;
+    Response.prototype.text = function () {
+      const url = this.url || '';
+      const p = origText.call(this);
+      if (url && interesting(url)) p.then(t => parseText(t, 'fetch'), () => {});
+      return p;
+    };
+    Response.prototype.json = function () {
+      const url = this.url || '';
+      const p = origJson.call(this);
+      if (url && interesting(url)) p.then(d => { try { handleDoc(d, 'fetch'); } catch { /* ignore */ } }, () => {});
+      return p;
+    };
+  }
 
   // XHR hook
   const origOpen = XMLHttpRequest.prototype.open;
@@ -228,6 +302,7 @@
      */
     register(adapter) {
       adapters.push(adapter);
+      if (adapter.noFetchHook) hookResponse(); else hookFetch();
       const docs = pendingDocs.splice(0);
       for (const [doc, origin] of docs) handleDoc(doc, origin);
       scanScripts();
@@ -237,6 +312,9 @@
           const out = [];
           sender(adapter, out)(nativeId, post);
           emit(out, origin);
+        },
+        ingest(text, origin = 'fetch') {
+          parseText(text, origin);
         },
       };
     },

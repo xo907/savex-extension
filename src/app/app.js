@@ -3,11 +3,11 @@ import { loadSettings, saveSettings, mergeDefaults, evaluate, renderFilename, is
 import { sha256Hex, dHash } from '../lib/hash.js';
 import { keyStore, encryptBlob, decryptBlob, EXT as SXE_EXT } from '../lib/sxe.js';
 import { allowedMediaUrl, allowedWebMediaUrl, siteOrigins } from '../lib/hosts.js';
-import { PLATFORMS, platformOf, findPostLink } from '../platforms/registry.js';
+import { PLATFORMS, platformOf, platformForUrl, findPostLink } from '../platforms/registry.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const API_VERSION = 4; // must match background.js
+const API_VERSION = 5; // must match background.js
 const msg = (type, data = {}) => chrome.runtime.sendMessage({ type, ...data }).catch(e => ({ error: e.message }));
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = {
@@ -36,7 +36,7 @@ let S = { ...DEFAULTS };   // settings
 let A = null;              // app state from the service worker
 let posts = [];
 const selected = new Set();
-const filters = { show: 'all', q: '' }; // show: all | photos | videos | new
+const filters = { show: 'all', q: '', platform: '' }; // show: all | photos | videos | new
 let shown = 120;
 
 // ------------------------------------------------------------------ helpers
@@ -119,10 +119,11 @@ function showTab(name) {
   $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
   $$('.view').forEach(v => v.classList.toggle('active', v.dataset.view === name));
   $('#openSettings').classList.toggle('on', name === 'settings');
-  store.set('tab', name);
+  if (name !== 'reddit' && name !== 'page') store.set('tab', name);
   window.scrollTo(0, 0);
   if (name === 'library') loadPosts();
   if (name === 'rules') renderAiStatus();
+  if (name === 'archive') fillProfileHere();
 }
 $$('.tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
 $('#openSettings').addEventListener('click', () => showTab($('[data-view="settings"]').classList.contains('active') ? lastTab : 'settings'));
@@ -260,7 +261,8 @@ function filtered() {
   return posts.filter(p => {
     const kinds = p.media?.map(m => m.kind) || [];
     if (!kinds.length) return false; // text-only posts have nothing to save
-    if (filters.show === 'photos' && kinds.includes('video')) return false;
+    if (filters.platform && p.platform !== filters.platform) return false;
+    if (filters.show === 'photos' && (kinds.includes('video') || !kinds.some(k => k === 'image' || k === 'gif'))) return false;
     if (filters.show === 'videos' && !kinds.includes('video')) return false;
     if (filters.show === 'new' && p.savedCount) return false;
     if (q) {
@@ -282,15 +284,19 @@ function card(p) {
     ? 'Image check: ' + ['porn', 'hentai', 'sexy', 'drawing', 'neutral'].map(k => `${k} ${Math.round(Math.max(...p.ai.items.filter(Boolean).map(i => i[k])) * 100)}%`).join(' · ')
     : '';
   const badges = [
+    p.isStory ? '<span class="badge">Story</span>' : '',
+    (p.platform === 'reddit' || p.platform === 'facebook') && p.isReply ? '<span class="badge">Comment</span>' : '',
     n > 1 ? `<span class="badge">${I.stack}${n}</span>` : '',
     p.media?.some(m => m.kind === 'video') ? `<span class="badge">${I.play}</span>` : '',
+    p.media?.some(m => m.kind === 'audio') ? '<span class="badge">Audio</span>' : '',
     m0?.kind === 'gif' ? '<span class="badge">GIF</span>' : '',
     byAi ? `<span class="badge ai" title="${esc(aiTip)}">AI ${Math.round(score * 100)}%</span>`
       : nsfw ? `<span class="badge nsfw" title="${esc(aiTip || (p.sensitive ? `Marked sensitive by ${platformOf(p.platform).name}` : 'Matched your NSFW creators/keywords'))}">18+</span>` : '',
   ].join('');
-  const thumb = m0
-    ? `<div class="thumb"><div class="ph">${I.img}</div><img data-src="${esc(m0.thumb || m0.url)}"${p.platform === 'web' ? ' data-web="1"' : ''} alt=""></div>`
-    : `<div class="thumb text">${esc(p.caption || '(empty post)')}</div>`;
+  const thumbUrl = m0?.thumb || (m0 && m0.kind !== 'audio' && m0.kind !== 'video' ? m0.url : '');
+  const thumb = thumbUrl
+    ? `<div class="thumb"><div class="ph">${I.img}</div><img data-src="${esc(thumbUrl)}"${p.platform === 'web' ? ' data-web="1"' : ''} alt=""></div>`
+    : `<div class="thumb text">${esc(p.caption || (m0?.kind === 'audio' ? 'Voice / Audio post' : '(empty post)'))}</div>`;
   const stIcon = st === 'done' ? I.check : st === 'queued' ? I.spin : st === 'error' ? I.warn : '';
   return `<article class="item${selected.has(p.id) ? ' sel' : ''}${nsfw && S.blurNsfw ? ' blur' : ''}" data-id="${esc(p.id)}">
     ${thumb}
@@ -312,7 +318,21 @@ function card(p) {
 
 let multiPlatform = false; // show platform names only when the library mixes platforms
 function renderLibrary() {
-  multiPlatform = new Set(posts.map(p => p.platform)).size > 1;
+  const withMedia = posts.filter(p => p.media?.length);
+  const byPlat = new Map();
+  for (const p of withMedia) byPlat.set(p.platform, (byPlat.get(p.platform) || 0) + 1);
+  multiPlatform = byPlat.size > 1;
+  const platSel = $('#libPlatform');
+  platSel.hidden = !multiPlatform;
+  if (multiPlatform) {
+    const opts = [...byPlat.entries()].sort((a, b) => b[1] - a[1]);
+    platSel.innerHTML = `<option value="">All sites (${num(withMedia.length)})</option>` +
+      opts.map(([id, cnt]) => `<option value="${esc(id)}">${esc(platformOf(id).name)} (${num(cnt)})</option>`).join('');
+    if (!byPlat.has(filters.platform)) filters.platform = '';
+    platSel.value = filters.platform;
+  } else {
+    filters.platform = '';
+  }
   const list = filtered();
   const grid = $('#grid');
   grid.innerHTML = list.slice(0, shown).map(card).join('') +
@@ -320,7 +340,6 @@ function renderLibrary() {
   grid.classList.toggle('selecting', selected.size > 0);
   hydrate(grid);
   $('#more')?.addEventListener('click', () => { shown += 120; renderLibrary(); });
-  const withMedia = posts.filter(p => p.media?.length);
   const saved = withMedia.filter(p => p.savedCount).length;
   $('#libCount').textContent = !withMedia.length ? ''
     : list.length === withMedia.length ? `${num(list.length)} posts · ${num(saved)} saved` : `${num(list.length)} of ${num(withMedia.length)} posts`;
@@ -377,7 +396,14 @@ window.addEventListener('scroll', () => { $('#cardMenu').hidden = true; }, { pas
 
 async function cardAction(a, p, item) {
   const u = p.user?.username;
-  if (a === 'archive') { showTab('archive'); $('#arUser').value = u; $('#arUser').focus(); return; }
+  if (a === 'archive') {
+    showTab('archive');
+    if (p.platform && PLATFORMS[p.platform]) $('#arPlatform').value = p.platform;
+    $('#arUser').value = u;
+    syncArPlatformUI();
+    $('#arUser').focus();
+    return;
+  }
   if (a === 'nsfw') {
     const on = !S.nsfwUsers.includes(u);
     await patchSetting('nsfwUsers', on ? [...S.nsfwUsers, u] : S.nsfwUsers.filter(x => x !== u));
@@ -399,6 +425,10 @@ $('#filters').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   $$('#filters button').forEach(x => x.classList.toggle('on', x === b));
   filters.show = b.dataset.v;
+  shown = 120; renderLibrary();
+});
+$('#libPlatform').addEventListener('change', (e) => {
+  filters.platform = e.target.value;
   shown = 120; renderLibrary();
 });
 $('#searchToggle').addEventListener('click', () => {
@@ -468,29 +498,77 @@ $('#arNsfw').addEventListener('click', (e) => {
 $('#arStart').addEventListener('click', async () => {
   const kinds = Object.fromEntries($$('#arKinds input').map(i => [i.dataset.k, i.checked]));
   if (!Object.values(kinds).some(Boolean)) return showArError('Pick at least one media type');
+  const plat = platformForUrl($('#arUser').value)?.id || $('#arPlatform').value;
+  const includeHidden = plat === 'reddit' && $('#arHidden').checked;
   const r = await msg('startArchive', {
     options: {
-      username: $('#arUser').value, platform: $('#arPlatform').value, kinds,
+      username: $('#arUser').value, platform: plat, kinds,
       nsfwMode: $('#arNsfw .on')?.dataset.v || 'any',
       incremental: $('#arIncremental').checked, includeReplies: $('#arReplies').checked,
+      includeHidden, exportLog: includeHidden && $('#arExportLog').checked,
       save: $('#arSave').checked, maxPosts: Number($('#arMax').value) || 0,
     },
   });
   if (r?.error) return showArError(r.error);
-  $('#arError').hidden = true; $('#arUser').value = '';
+  $('#arError').hidden = true; $('#arUser').value = arFilled = '';
   toast(r.waitingFor ? `Queued: starts when @${r.waitingFor} finishes` : r.job?.state === 'error' ? `Couldn't start: ${r.job.result}` : `Saving everything from @${r.job.username}…`);
   refresh();
 });
 $('#arUser').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#arStart').click(); });
 
+function syncArPlatformUI() {
+  const detected = platformForUrl($('#arUser').value)?.id;
+  if (detected && $('#arPlatform').value !== detected) $('#arPlatform').value = detected;
+  const isReddit = $('#arPlatform').value === 'reddit';
+  $('#arPrefix').textContent = isReddit ? 'u/' : '@';
+  $('#arRedditOpts').hidden = !isReddit;
+  $('#arInspect').hidden = !isReddit;
+  $('#arExportLogRow').hidden = !isReddit || !$('#arHidden').checked;
+}
+$('#arPlatform').addEventListener('change', syncArPlatformUI);
+$('#arUser').addEventListener('input', syncArPlatformUI);
+$('#arHidden').addEventListener('change', syncArPlatformUI);
+$('#arInspect').addEventListener('click', () => {
+  const raw = $('#arUser').value.trim();
+  const username = PLATFORMS.reddit.parseUsername(raw);
+  if (!username) return showArError('Enter a Reddit username or profile link');
+  $('#arError').hidden = true;
+  openRedditInspect(username, Number($('#arMax').value) || 250);
+});
+
+// On a profile page, the form starts filled in with that profile (asked of the page's SaveX script, which knows
+// the site's profile addresses). What the person typed is left alone; an earlier fill follows the tab.
+let arFilled = '', arAsk = 0;
+async function fillProfileHere() {
+  if (!$('.view[data-view="archive"]').classList.contains('active')) return;
+  const field = $('#arUser');
+  if (field.value && field.value !== arFilled) return;
+  const ask = ++arAsk;
+  const tab = await currentTab();
+  const here = tab?.id ? await chrome.tabs.sendMessage(tab.id, { type: 'profileHere' }).catch(() => null) : null;
+  if (ask !== arAsk) return; // a newer tab or page asked since
+  if (field.value && field.value !== arFilled) return; // typed into while waiting
+  if (here?.username && platformOf(here.platform)) {
+    $('#arPlatform').value = here.platform;
+    field.value = arFilled = here.username;
+    syncArPlatformUI();
+  } else if (arFilled) {
+    field.value = arFilled = '';
+  }
+}
+chrome.tabs.onActivated.addListener(() => fillProfileHere());
+chrome.tabs.onUpdated.addListener((id, info, tab) => { if (tab.active && (info.url || info.status === 'complete')) fillProfileHere(); });
+
 // Platform pickers (Archive form and Hunt) list every supported platform.
 $('#arPlatform').innerHTML = Object.values(PLATFORMS).map(p => `<option value="${p.id}">${p.name}</option>`).join('');
+syncArPlatformUI();
 $('#huntPlatforms').innerHTML = Object.values(PLATFORMS).map(p => `<label class="tog"><input type="checkbox" data-p="${p.id}"><span>${p.name}</span></label>`).join('');
 $('#huntPlatforms').addEventListener('change', () => {
   patchSetting('hunt.platforms', $$('#huntPlatforms input').filter(i => i.checked).map(i => i.dataset.p));
 });
 function showArError(t) { $('#arError').textContent = t; $('#arError').hidden = false; }
 
+const PHASE_LABELS = { reddit: 'reddit search', archives: 'archives', posts: 'posts', comments: 'comments', refresh: 'checking live', external: 'resolving links', queuing: 'queuing', exporting: 'saving log', replies: 'replies' };
 function renderJobs() {
   const jobs = A?.jobs || [];
   $('#jobsGroup').hidden = !jobs.length;
@@ -498,16 +576,21 @@ function renderJobs() {
     const live = j.state === 'running' || j.state === 'queued';
     const done = j.saved + j.dupes + j.errors;
     const pct = j.queued ? Math.round((done / j.queued) * 100) : 0;
-    const label = j.state === 'running' ? (j.phase === 'replies' ? 'replies' : 'scanning') : j.state === 'queued' ? 'waiting' : j.state;
+    const label = j.state === 'running' ? (PHASE_LABELS[j.phase] || 'scanning') : j.state === 'queued' ? 'waiting' : j.state;
     const result = j.result === 'caught-up' ? ' · caught up' : j.result === 'max' ? ' · limit reached'
+      : j.result === 'log saved' ? ' · log saved'
       : (j.state === 'cancelled' || j.state === 'error') && j.result ? ` · ${j.result}` : '';
+    const counts = j.includeHidden
+      ? `${num(j.postsFound || 0)} posts · ${num(j.commentsFound || 0)} comments`
+      : `${num(j.found)} posts`;
     return `<div class="row" data-job="${j.id}">
       <div class="av">${esc(j.username[0]?.toUpperCase() || '@')}</div>
       <div class="body"><b>@${esc(j.username)} <span class="st ${j.state}">${label}</span></b>
-        <small>${num(j.found)} posts · ${num(j.queued)} queued · ${num(j.saved)} saved · ${num(j.dupes)} dupes${j.errors ? ` · ${j.errors} failed` : ''}${result}</small>
+        <small>${counts} · ${num(j.queued)} queued · ${num(j.saved)} saved · ${num(j.dupes)} dupes${j.errors ? ` · ${j.errors} failed` : ''}${result}</small>
+        ${j.sourceSummary ? `<small class="src-line" title="${esc(j.sourceSummary)}">${esc(j.sourceSummary)}</small>` : ''}
         ${live || (j.queued && done < j.queued) ? `<div class="progress${j.state === 'running' && !j.queued ? ' indet' : ''}"><i style="width:${pct}%"></i></div>` : ''}
       </div>
-      <div class="acts">${j.state === 'running' ? '<button data-a="focus">Show</button>' : ''}${live ? '<button data-a="cancel">Stop</button>' : ''}</div>
+      <div class="acts">${j.state === 'running' && !j.headless ? '<button data-a="focus">Show</button>' : ''}${live ? '<button data-a="cancel">Stop</button>' : ''}</div>
     </div>`;
   }).join('') : '<div class="list-empty">No archive jobs yet.</div>';
 }
@@ -522,17 +605,239 @@ function renderCreators() {
   const list = S.savedCreators || [];
   $('#creators').innerHTML = list.length ? list.map(c => `<div class="row" data-u="${esc(c.username)}" data-p="${esc(c.platform)}">
       <div class="av">${esc(c.username[0]?.toUpperCase())}</div>
-      <div class="body"><b>@${esc(c.username)}</b><small>${platformOf(c.platform).name} · ${c.lastSync ? 'updated ' + ago(c.lastSync) + ' ago' : 'not updated yet'}</small></div>
-      <div class="acts"><button data-a="sync" title="Save their new posts">Update</button><button data-a="open" title="Open their profile">Open</button><button data-a="rm" title="Remove">✕</button></div>
+      <div class="body"><b>@${esc(c.username)}</b><small>${platformOf(c.platform).name}${c.includeHidden ? ' · hidden' : ''} · ${c.lastSync ? 'updated ' + ago(c.lastSync) + ' ago' : 'not updated yet'}</small></div>
+      <div class="acts">${c.platform === 'reddit' ? `<button data-a="browse" title="Browse hidden posts & comments">Browse</button><button data-a="toggleHidden" class="${c.includeHidden ? 'on' : ''}" title="Toggle hidden posts & comments sync">Hidden: ${c.includeHidden ? 'on' : 'off'}</button>` : ''}<button data-a="sync" title="Save their new posts">Update</button><button data-a="open" title="Open their profile">Open</button><button data-a="rm" title="Remove">✕</button></div>
     </div>`).join('') : '<div class="list-empty">Creators you save a whole profile from show up here, so you can check them for new posts in one click.</div>';
 }
 $('#creators').addEventListener('click', async (e) => {
   const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
   const { u: username, p: platform } = e.target.closest('[data-u]').dataset;
+  if (a === 'browse') return openRedditInspect(username, 250);
+  if (a === 'toggleHidden') {
+    await msg('toggleCreatorHidden', { username, platform });
+    S = await loadSettings();
+    const cur = S.savedCreators.find(c => c.platform === platform && c.username.toLowerCase() === username.toLowerCase());
+    toast(cur?.includeHidden ? `u/${username}: hidden archive enabled for updates` : `u/${username}: hidden archive turned off`);
+    return refresh();
+  }
   if (a === 'sync') { await msg('syncCreators', { creators: [{ username, platform }] }); toast(`Checking @${username} for new posts`); }
   if (a === 'open') chrome.tabs.create({ url: platformOf(platform).profileUrl(username) });
   if (a === 'rm') { await msg('removeCreator', { username, platform }); S = await loadSettings(); }
   refresh();
+});
+
+// ------------------------------------------------------------------ Reddit hidden history browser
+const RD_SRC_LABEL = {
+  'reddit-profile': 'Profile',
+  'reddit-search': 'Search',
+  'reddit-live': 'Live',
+  'arctic-shift': 'Arctic Shift',
+  pullpush: 'PullPush',
+};
+const RD = {
+  username: '',
+  maxPosts: 250,
+  requestId: null,
+  loading: false,
+  posts: [],
+  comments: [],
+  all: [],
+  sourceStats: null,
+  sourceSummary: '',
+  tab: 'all',
+  sub: '',
+  q: '',
+  shown: 100,
+};
+
+function rdFiltered() {
+  const q = RD.q.trim().toLowerCase();
+  return RD.all.filter(x => {
+    if (RD.tab === 'post' && x.isReply) return false;
+    if (RD.tab === 'comment' && !x.isReply) return false;
+    if (RD.tab === 'hidden' && !x.hiddenMeta?.hidden) return false;
+    if (RD.tab === 'deleted' && !x.hiddenMeta?.deleted) return false;
+    if (RD.tab === 'media' && !x.media?.length) return false;
+    if (RD.sub && x.community !== RD.sub) return false;
+    if (q) {
+      const hay = `${x.community || ''} ${x.caption || ''} ${x.url || ''}`.toLowerCase();
+      if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
+    }
+    return true;
+  });
+}
+
+function renderRedditBrowser() {
+  $('#rdTitle').textContent = RD.username ? `u/${RD.username}` : 'Reddit history';
+  $('#rdAction').textContent = RD.loading ? 'Stop' : 'Refresh';
+  $('#rdProg').hidden = !RD.loading;
+
+  const list = rdFiltered();
+  const visibleMedia = list.filter(x => x.media?.length);
+  const subs = [...new Set(RD.all.map(x => x.community).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const subSel = $('#rdSub');
+  const prevSub = RD.sub;
+  subSel.innerHTML = `<option value="">All subreddits (${subs.length})</option>` +
+    subs.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  subSel.value = subs.includes(prevSub) ? prevSub : '';
+  RD.sub = subSel.value;
+
+  const counts = {
+    all: RD.all.length,
+    post: RD.posts.length,
+    comment: RD.comments.length,
+    hidden: RD.all.filter(x => x.hiddenMeta?.hidden).length,
+    deleted: RD.all.filter(x => x.hiddenMeta?.deleted).length,
+    media: RD.all.filter(x => x.media?.length).length,
+  };
+  for (const b of $$('#rdFilters button')) {
+    const k = b.dataset.v;
+    const base = { all: 'All', post: 'Posts', comment: 'Comments', hidden: 'Hidden', deleted: 'Deleted', media: 'Media' }[k];
+    b.textContent = RD.all.length ? `${base} (${counts[k]})` : base;
+    b.classList.toggle('on', k === RD.tab);
+  }
+
+  $('#rdCount').textContent = RD.all.length
+    ? `Showing ${num(list.length)} of ${num(RD.all.length)} · ${num(visibleMedia.length)} with media`
+    : (RD.loading ? 'Searching…' : '');
+
+  const box = $('#rdList');
+  if (!list.length) {
+    box.innerHTML = '';
+    $('#rdEmpty').hidden = RD.loading;
+    $('#rdEmptyTitle').textContent = RD.all.length ? 'Nothing matches this filter' : 'No posts or comments found';
+    $('#rdEmptyText').textContent = RD.all.length ? 'Try another tab, subreddit, or search term.' : (RD.sourceSummary || 'The user may have no indexed history across Reddit, Arctic Shift, or PullPush.');
+  } else {
+    $('#rdEmpty').hidden = true;
+    box.innerHTML = list.slice(0, RD.shown).map(x => {
+      const isPost = !x.isReply;
+      const [title, ...rest] = isPost ? String(x.caption || '').split('\n\n') : ['', String(x.caption || '')];
+      const body = rest.join('\n\n');
+      const badges = [
+        `<span class="rd-b ${isPost ? 'post' : 'com'}">${isPost ? 'Post' : 'Comment'}</span>`,
+        x.community ? `<span class="rd-b">${esc(x.community)}</span>` : '',
+        x.hiddenMeta?.hidden ? '<span class="rd-b hid">Hidden</span>' : '',
+        x.hiddenMeta?.deleted ? '<span class="rd-b del">Deleted</span>' : '',
+        x.sensitive ? '<span class="rd-b nsfw">NSFW</span>' : '',
+        ...(x.hiddenMeta?.sources || []).slice(0, 3).map(s => `<span class="rd-b src">${esc(RD_SRC_LABEL[s] || s)}</span>`),
+      ].filter(Boolean).join('');
+      const mediaHtml = x.media?.length
+        ? `<div class="rd-media">${x.media.map((m, i) => `<button class="rd-thumb" type="button" data-ra="view" data-idx="${i}" title="Preview">
+            ${m.thumb || (m.kind !== 'video' && m.url) ? `<img data-src="${esc(m.thumb || m.url)}" alt="">` : ''}
+            ${m.kind === 'video' ? '<span class="rd-vtag">▶ Video</span>' : m.kind === 'gif' ? '<span class="rd-vtag">GIF</span>' : ''}
+          </button>`).join('')}</div>`
+        : '';
+      const longBody = body.length > 340;
+      return `<article class="rd-card" data-id="${esc(x.id)}">
+        <div class="rd-meta">${badges}<span class="rd-sp"></span><span class="rd-dt">${esc(ago(x.takenAt))}${x.likeCount != null ? ` · ▲ ${num(x.likeCount)}` : ''}</span></div>
+        ${isPost && title ? `<h4 class="rd-title">${esc(title)}</h4>` : ''}
+        ${body ? `<div class="rd-body">${esc(body)}</div>${longBody ? '<button class="link" type="button" data-ra="expand">Show more</button>' : ''}`
+          : (!isPost ? '<div class="rd-body muted">(empty or deleted before archival)</div>' : '')}
+        ${mediaHtml}
+        <div class="rd-foot">
+          ${x.media?.length ? `<button class="btn sm" type="button" data-ra="save">Save media (${x.media.length})</button>` : ''}
+          <button class="link" type="button" data-ra="open">Open on Reddit ↗</button>
+        </div>
+      </article>`;
+    }).join('') + (list.length > RD.shown ? `<button class="btn wide" id="rdMore" type="button">Show ${Math.min(100, list.length - RD.shown)} more</button>` : '');
+    hydrate(box);
+    $('#rdMore')?.addEventListener('click', () => { RD.shown += 100; renderRedditBrowser(); });
+  }
+
+  $('#rdBar').hidden = RD.loading || !RD.all.length;
+  $('#rdSaveAll').hidden = !visibleMedia.length;
+  $('#rdSaveAll').textContent = `Save visible media (${visibleMedia.length})`;
+}
+
+async function openRedditInspect(username, maxPosts = 250) {
+  if (RD.loading && RD.requestId) msg('cancelRedditInspect', { requestId: RD.requestId });
+  const requestId = 'ri_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  Object.assign(RD, {
+    username, maxPosts, requestId, loading: true,
+    posts: [], comments: [], all: [], sourceStats: null, sourceSummary: '',
+    tab: 'all', sub: '', q: '', shown: 100,
+  });
+  $('#rdQ').value = '';
+  $('#rdStatus').textContent = `Searching Reddit, Arctic Shift & PullPush for u/${username}…`;
+  showTab('reddit');
+  renderRedditBrowser();
+
+  const r = await msg('inspectRedditUser', { username, maxPosts, requestId });
+  if (RD.requestId !== requestId) return; // superseded by a newer lookup
+  RD.loading = false;
+  if (r?.error) {
+    $('#rdStatus').textContent = r.error;
+    renderRedditBrowser();
+    return;
+  }
+  RD.posts = r.posts || [];
+  RD.comments = r.comments || [];
+  RD.all = [...RD.posts, ...RD.comments].sort((a, b) => (b.takenAt || 0) - (a.takenAt || 0));
+  RD.sourceStats = r.sourceStats || null;
+  RD.sourceSummary = r.sourceSummary || '';
+  $('#rdStatus').textContent = (r.aborted ? 'Stopped early · ' : '') + (RD.sourceSummary || `${RD.posts.length} posts · ${RD.comments.length} comments`);
+  renderRedditBrowser();
+}
+
+$('#rdAction').addEventListener('click', () => {
+  if (RD.loading && RD.requestId) {
+    msg('cancelRedditInspect', { requestId: RD.requestId });
+    $('#rdStatus').textContent = 'Stopping…';
+  } else if (RD.username) {
+    openRedditInspect(RD.username, RD.maxPosts);
+  }
+});
+$('#rdFilters').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  RD.tab = b.dataset.v; RD.shown = 100; renderRedditBrowser();
+});
+$('#rdSub').addEventListener('change', (e) => { RD.sub = e.target.value; RD.shown = 100; renderRedditBrowser(); });
+let rdQT;
+$('#rdQ').addEventListener('input', (e) => { clearTimeout(rdQT); rdQT = setTimeout(() => { RD.q = e.target.value; RD.shown = 100; renderRedditBrowser(); }, 150); });
+$('#rdList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-ra]'); if (!btn) return;
+  const cardEl = btn.closest('.rd-card'); if (!cardEl) return;
+  const item = RD.all.find(x => x.id === cardEl.dataset.id); if (!item) return;
+  const ra = btn.dataset.ra;
+  if (ra === 'open') return chrome.tabs.create({ url: item.url });
+  if (ra === 'view') return openViewer(libraryMedia(item), Number(btn.dataset.idx) || 0, 'library');
+  if (ra === 'expand') {
+    const body = cardEl.querySelector('.rd-body');
+    const open = body.classList.toggle('open');
+    btn.textContent = open ? 'Show less' : 'Show more';
+    return;
+  }
+  if (ra === 'save') {
+    btn.disabled = true;
+    const r = await msg('downloadPost', { post: item });
+    btn.disabled = false;
+    toast(r?.error ? r.error : r?.queued ? `Queued ${r.queued} file${r.queued > 1 ? 's' : ''}${r.resumed ? ' · downloads resumed' : ''}` : 'Already saved (duplicate)');
+  }
+});
+$('#rdExport').addEventListener('click', async () => {
+  if (!RD.username || !RD.all.length) return;
+  $('#rdExport').disabled = true;
+  const r = await msg('exportRedditInspect', { username: RD.username, posts: RD.posts, comments: RD.comments, sourceStats: RD.sourceStats });
+  $('#rdExport').disabled = false;
+  toast(r?.error || `Saved HTML + JSON to Downloads/${r.path}`);
+});
+$('#rdSaveAll').addEventListener('click', async () => {
+  const items = rdFiltered().filter(x => x.media?.length);
+  if (!items.length) return toast('No media in the current filter');
+  $('#rdSaveAll').disabled = true;
+  let queued = 0, duplicate = 0;
+  for (const item of items) {
+    const r = await msg('downloadPost', { post: item });
+    if (r?.queued) queued += r.queued;
+    if (r?.duplicate) duplicate += r.duplicate;
+  }
+  $('#rdSaveAll').disabled = false;
+  toast(queued ? `Queued ${num(queued)} file${queued > 1 ? 's' : ''}${duplicate ? ` · ${num(duplicate)} already saved` : ''}` : 'Already saved: every visible file is in your library');
+});
+chrome.runtime.onMessage.addListener((m) => {
+  if (m?.type !== 'redditInspectProgress' || m.requestId !== RD.requestId || !RD.loading) return;
+  const ph = PHASE_LABELS[m.phase] || m.phase || 'searching';
+  $('#rdStatus').textContent = `Checking ${ph}… ${num(m.posts)} posts · ${num(m.comments)} comments${m.sourceSummary ? ` · ${m.sourceSummary}` : ''}`;
 });
 $('#syncAll').addEventListener('click', async () => {
   const r = await msg('syncCreators', {});
@@ -863,7 +1168,12 @@ $('#qFolder').addEventListener('click', () => chrome.downloads.showDefaultFolder
 $('#queue').addEventListener('click', async (e) => {
   const a = e.target.closest('[data-a]')?.dataset.a; if (!a) return;
   const row = e.target.closest('.row');
-  if (a === 'show') chrome.downloads.show(Number(row.dataset.dl));
+  if (a === 'show') {
+    const id = Number(row.dataset.dl);
+    const [dl] = id ? await chrome.downloads.search({ id }).catch(() => []) : [];
+    if (dl) chrome.downloads.show(id);
+    else chrome.downloads.showDefaultFolder();
+  }
   if (a === 'open') chrome.tabs.create({ url: row.dataset.url });
   if (a === 'retry' || a === 'allow') {
     // A file that needs SaveX allowed on another host of the site: Retry asks too, while the click still counts.

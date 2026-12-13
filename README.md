@@ -1,6 +1,6 @@
 # SaveX
 
-A rule-based media downloader and archiver, built as a Chrome extension (Manifest V3). It supports Threads, Instagram, Facebook, X, Reddit and TikTok, and is built so more platforms (X, and others) can be added as plug-ins. On any other site it finds a page's photos, videos, sound and video streams for you to save (see [Any site](#any-site)).
+A rule-based media downloader and archiver, built as a Chrome extension (Manifest V3). It supports Threads, Instagram, Facebook, X, Reddit, TikTok and Bluesky, and is built so more platforms can be added as plug-ins. On any other site it finds a page's photos, videos, sound and video streams for you to save (see [Any site](#any-site)).
 
 ## Install
 
@@ -12,26 +12,28 @@ A rule-based media downloader and archiver, built as a Chrome extension (Manifes
 ## How it works
 
 - **Capture.** `src/capture/core.js` runs in the page and reads the data the site already loads (server-rendered JSON plus API responses). The platform's adapter (`src/platforms/threads/capture.js`) picks out the posts. Nothing is scraped from the screen, so it gets full-resolution URLs, every carousel item, videos, and the sensitive-content flags.
-- **Files** go to `Downloads/SaveX/<Platform>/<creator>/` by default. You can change the pattern in Settings, with tokens including `{platform}`.
-- **Library** (side panel). Lists every post you've scrolled past, with filters for type, NSFW and saved state, plus search. You can select posts and download them, block or allow a creator, tag one as NSFW, or start an archive.
+- **Files** go to `Downloads/SaveX/<Platform>/<creator>/` by default. You can change the pattern in Settings, with tokens including `{platform}` and `{postType}` (`post` or `comment`).
+- **Library** (side panel). Lists every post you've scrolled past, with filters for type, site (when multiple platforms are captured), NSFW and saved state, plus search. You can select posts and download them, block or allow a creator, tag one as NSFW, or start an archive.
 - **On the feed.** Each post with media gets a **Save** button. Hover a post and press **D** to save it. Saved posts get a check mark. Where it goes:
-  - **Reddit, X and Threads:** in the post's own action row, after Share.
-  - **Instagram:** beside the bookmark, plus a round button on each tile of a profile, tag or explore grid.
-  - **Facebook:** left of the post's ⋯. If that would cover the post's name or title, it goes on the corner of its photo or video instead.
-  - **Reels and full-screen videos** (Facebook and Instagram reels, TikTok's For You and a video's own page): a round Save button at the top of the Like / Comment / Share column. **D** saves the video on screen.
+  - **Reddit, X, Threads and Bluesky:** in the post's own action row, after Share. On X, profile `/media` grid tiles also get Save buttons, and quoted-tweet media, X Articles and HLS-only videos are captured.
+  - **Instagram:** beside the bookmark (in any UI language), a round button on profile/tag/explore tiles, and a round button in the Reels, Stories and Highlights viewers (including HD `video_dash_manifest` Reels).
+  - **Facebook:** left of the post's ⋯ (or on the photo/video corner), in the Reels and Stories viewers, on media-bearing comments, and with HD DASH video + audio muxing when progressive HD isn't served.
+  - **TikTok:** on profile grids and in the For You / video / photo-slideshow viewer (with CDN mirror fallbacks and slideshow background audio).
+  - **Threads:** photos, videos, carousels, GIFs, quoted media, and voice posts (`audio`).
   - **Settings → Save buttons on posts** chooses *Always*, *On hover* (only while you point at a post) or *Off*. **D** works either way.
 - **Save from a link.** Paste one or more post links into the box at the top of the Library, or right-click a post link anywhere (or a post's own page) and choose **Save with SaveX**. This works like sharing a post to the Android app. The post opens in a minimized window just long enough to be read, and every photo and video in it is saved, whatever your Rules say. Share and short links such as `fb.watch`, `vm.tiktok.com` and `reddit.com/r/…/s/…` are followed to the post they lead to. If the site asks you to log in first, SaveX tells you.
-- **Reddit videos with sound.** Reddit keeps a video's sound in a separate file. SaveX joins the two into one MP4 without re-encoding, the same way the Android app does. If the sound can't be found, the video is saved silent.
+- **Reddit videos, comments & external hosts.** Reddit keeps a video's sound in a separate file (both legacy `DASH_AUDIO_*` and modern `CMAF_AUDIO_*`); SaveX joins the two into one MP4 without re-encoding, and falls back to HLS streams when needed. Save buttons also appear on Reddit comments that include images (including comments with text + images) and on tall text+image posts, and linked **RedGIFs** videos and **Imgur** albums/images are resolved automatically.
 - **Rules.** Auto-download, media types, skip text-only posts and replies, NSFW mode (everything / NSFW only / no NSFW), allow-list and block-list, caption keywords, minimum likes, maximum age and minimum image size.
 - **Hunt mode.** Actively searches the sites you pick for posts that match your Rules (see below).
 - **Archive.** Archives a creator's whole profile, optionally with their replies, filtered by media type and NSFW. **Only new posts** stops once it reaches posts you've already saved, which turns re-runs into quick incremental syncs.
-- **Archive button on profiles.** On any creator's profile, an **Archive with SaveX** button sits under the line with their name in the profile header (it can be turned off in Settings). Choose All media, Photos only or Videos only. It shows live progress while archiving, and becomes **Sync with SaveX** once the creator is saved.
+- **Hidden Reddit posts & comments.** In **Creators**, select **Reddit** to either turn on **Find hidden posts & comments** when archiving or open **Browse hidden posts & comments** directly in the side panel (Seddit/Rosint-style). SaveX merges Reddit's profile & `author:` search with the Arctic Shift and PullPush public archives, resolves RedGIFs and Imgur albums, queues discovered media from both posts and comments, and optionally exports an offline searchable HTML viewer (linked directly to your locally saved files with automatic remote fallback) plus a JSON archive into `Downloads/SaveX/Reddit/<username>/`. You can also toggle hidden-archive sync on existing saved Reddit creators in **My creators**.
+- **Archive button on profiles.** On any creator's profile, an **Archive with SaveX** button sits under the line with their name in the profile header (it can be turned off in Settings). Choose All media, Photos only or Videos only. It shows live progress while archiving, and becomes **Sync with SaveX** once the creator is saved. Opening the **Creators** tab on a profile also auto-fills that creator.
 - **Saved creators.** One-click sync, Sync all, or auto-sync every N hours.
 - **Live download progress.** Every file being saved shows a progress bar in **Activity**, with how much has arrived, the speed and the time left (or the amount so far, when the server doesn't give a size). It also says what SaveX is doing at each step: connecting, downloading, checking for duplicates, writing to your Downloads folder. If nothing new has arrived for 10 seconds, it says so and keeps trying, so you never have to guess whether it's still working.
 
 ## Any site
 
-Everything above is for the six platforms. On **any other site** (news, blogs, shops, galleries, forums),
+Everything above is for the seven supported platforms. On **any other site** (news, blogs, shops, galleries, forums),
 SaveX finds what the page has and lets you pick what to save:
 
 - **Library → Find photos and videos on this page**, or right-click the page → *Find photos and videos on
