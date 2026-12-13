@@ -1,6 +1,6 @@
 # SaveX
 
-A rule-based media downloader and archiver, built as a Chrome extension (Manifest V3). It supports Threads, Instagram, Facebook, X, Reddit, TikTok and Bluesky, and is built so more platforms can be added as plug-ins. On any other site it finds a page's photos, videos, sound and video streams for you to save (see [Any site](#any-site)).
+A rule-based media downloader and archiver, built as a Chrome extension (Manifest V3). It supports Threads, Instagram, Facebook, X, Reddit, TikTok, Bluesky, Pinterest, Tumblr, Pixiv, ArtStation and Mastodon, and is built so more platforms can be added as plug-ins. On any other site it finds a page's photos, videos, sound and video streams for you to save (see [Any site](#any-site)).
 
 ## Install
 
@@ -20,20 +20,25 @@ A rule-based media downloader and archiver, built as a Chrome extension (Manifes
   - **Facebook:** left of the post's ⋯ (or on the photo/video corner), in the Reels and Stories viewers, on media-bearing comments, and with HD DASH video + audio muxing when progressive HD isn't served.
   - **TikTok:** on profile grids and in the For You / video / photo-slideshow viewer (with CDN mirror fallbacks and slideshow background audio).
   - **Threads:** photos, videos, carousels, GIFs, quoted media, and voice posts (`audio`).
-  - **Settings → Save buttons on posts** chooses *Always*, *On hover* (only while you point at a post) or *Off*. **D** works either way.
+  - **Pinterest, Tumblr, Pixiv, ArtStation & Mastodon:** original-resolution pins & boards (`i.pinimg.com/originals/`), Tumblr NPF photosets/videos/audio, Pixiv multi-page illustrations (`Referer`-authenticated), ArtStation 4K plates, and Mastodon/Fediverse media attachments.
+  - **Settings → Save buttons on posts** chooses *Always*, *On hover* (only while you point at a post) or *Off*. **D** works either way, and **Shift+D** on X, Threads, Bluesky, Reddit or Mastodon saves the entire visible thread (media + `thread.html` & `thread.md` transcript).
 - **Save from a link.** Paste one or more post links into the box at the top of the Library, or right-click a post link anywhere (or a post's own page) and choose **Save with SaveX**. This works like sharing a post to the Android app. The post opens in a minimized window just long enough to be read, and every photo and video in it is saved, whatever your Rules say. Share and short links such as `fb.watch`, `vm.tiktok.com` and `reddit.com/r/…/s/…` are followed to the post they lead to. If the site asks you to log in first, SaveX tells you.
 - **Reddit videos, comments & external hosts.** Reddit keeps a video's sound in a separate file (both legacy `DASH_AUDIO_*` and modern `CMAF_AUDIO_*`); SaveX joins the two into one MP4 without re-encoding, and falls back to HLS streams when needed. Save buttons also appear on Reddit comments that include images (including comments with text + images) and on tall text+image posts, and linked **RedGIFs** videos and **Imgur** albums/images are resolved automatically.
 - **Rules.** Auto-download, media types, skip text-only posts and replies, NSFW mode (everything / NSFW only / no NSFW), allow-list and block-list, caption keywords, minimum likes, maximum age and minimum image size.
 - **Hunt mode.** Actively searches the sites you pick for posts that match your Rules (see below).
 - **Archive.** Archives a creator's whole profile, optionally with their replies, filtered by media type and NSFW. **Only new posts** stops once it reaches posts you've already saved, which turns re-runs into quick incremental syncs.
-- **Hidden Reddit posts & comments.** In **Creators**, select **Reddit** to either turn on **Find hidden posts & comments** when archiving or open **Browse hidden posts & comments** directly in the side panel (Seddit/Rosint-style). SaveX merges Reddit's profile & `author:` search with the Arctic Shift and PullPush public archives, resolves RedGIFs and Imgur albums, queues discovered media from both posts and comments, and optionally exports an offline searchable HTML viewer (linked directly to your locally saved files with automatic remote fallback) plus a JSON archive into `Downloads/SaveX/Reddit/<username>/`. You can also toggle hidden-archive sync on existing saved Reddit creators in **My creators**.
+- **Hidden Reddit posts & comments.** In **Creators**, select **Reddit** to either turn on **Find hidden posts & comments** when archiving or open **Browse hidden posts & comments** directly in the side panel (Seddit/Rosint-style). Curated/hidden Reddit profiles are auto-detected with a one-click **Hidden history** option right on the profile button. You can also archive subreddits (`r/<name>`), your Reddit **Saved / Upvoted** feeds (`me:saved`, `me:upvoted`), X **Bookmarks** (`i/bookmarks`), and Instagram **Saved** posts (`<user>/saved`). SaveX merges Reddit's profile & `author:` search with the Arctic Shift and PullPush public archives, resolves RedGIFs and Imgur albums, queues discovered media from both posts and comments, and optionally exports an offline searchable HTML viewer plus a JSON archive into `Downloads/SaveX/Reddit/<username>/`.
+- **Viewer keyboard triage & quick folders.** Open any Library post in the Viewer to triage quickly with the keyboard: **S** save, **X** dismiss from Library, **N** tag creator NSFW, **B** block creator, and **1–5** to save straight into your customizable preset folders (Settings → File names → Quick-save folders).
+- **Upgraded Offline Gallery with local `.sxe` unlock.** Settings → Advanced → **Offline gallery** generates a self-contained HTML viewer with platform/creator/type/NSFW/sort filters, full-text caption search, a lightbox viewer, and built-in client-side Web Crypto `.sxe` decryption so encrypted archives can be unlocked offline right in your browser.
+- **Local duplicate folder cleaner.** Settings → Duplicates → **Find duplicates in a folder** scans any local folder with SHA-256 + 64-bit perceptual dHash, recommends the highest-resolution copy to keep, and lets you safely delete exact and visually similar duplicates.
+- **Full portable backup (`.savex`).** Settings → Advanced → **Full portable backup (.savex)** exports and restores settings, saved creators, allow/block/NSFW lists, and your duplicate hash index in one file.
 - **Archive button on profiles.** On any creator's profile, an **Archive with SaveX** button sits under the line with their name in the profile header (it can be turned off in Settings). Choose All media, Photos only or Videos only. It shows live progress while archiving, and becomes **Sync with SaveX** once the creator is saved. Opening the **Creators** tab on a profile also auto-fills that creator.
 - **Saved creators.** One-click sync, Sync all, or auto-sync every N hours.
 - **Live download progress.** Every file being saved shows a progress bar in **Activity**, with how much has arrived, the speed and the time left (or the amount so far, when the server doesn't give a size). It also says what SaveX is doing at each step: connecting, downloading, checking for duplicates, writing to your Downloads folder. If nothing new has arrived for 10 seconds, it says so and keeps trying, so you never have to guess whether it's still working.
 
 ## Any site
 
-Everything above is for the seven supported platforms. On **any other site** (news, blogs, shops, galleries, forums),
+Everything above is for the twelve supported platforms. On **any other site** (news, blogs, shops, galleries, forums),
 SaveX finds what the page has and lets you pick what to save:
 
 - **Library → Find photos and videos on this page**, or right-click the page → *Find photos and videos on
@@ -46,8 +51,10 @@ SaveX finds what the page has and lets you pick what to save:
   [hls.js](https://github.com/video-dev/hls.js) (`vendor/hlsjs`, Apache-2.0); DASH streams can't play in the
   panel, but save as usual. In the Library, a card's **View** button shows its post's photos and videos the same way.
 - **Look through the whole page** scrolls the page for you and gathers what it finds on the way: a chat back to
-  its first message (it starts at the bottom, so it scrolls up), a feed or gallery down to its end. Apps like
-  Telegram only have the messages near what's on screen, so this is how a whole chat is found.
+  its first message (it starts at the bottom, so it scrolls up), a feed or gallery down to its end. Turn on
+  **Follow Next pages** to also crawl multi-page galleries automatically across pagination links. Thumbnail URLs
+  from common CDNs and CMS platforms (WordPress, Pinterest, Tumblr, Imgur, Wikimedia, Cloudflare, etc.) are
+  automatically upgraded to full-resolution originals with seamless fallback.
 - **Right-click a picture or video → Save with SaveX** saves just that one. For a player that streams its
   video, SaveX saves the stream it is playing.
 - Files go to `Downloads/SaveX/Web/<site>/<date>_<page title>_<n>.<ext>`, and the page shows up in your

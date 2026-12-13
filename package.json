@@ -1,0 +1,12 @@
+{
+  "name": "savex-extension",
+  "version": "2.7.0",
+  "type": "module",
+  "private": true,
+  "description": "SaveX Chrome Extension — rule-based media downloader and archiver",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/pack.mjs --check-only",
+    "pack": "node scripts/pack.mjs"
+  }
+}

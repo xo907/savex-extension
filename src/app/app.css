@@ -540,3 +540,24 @@ label.set { cursor: pointer; }
 .rd-foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
 .rd-foot .link { margin-left: auto; }
 .rd-bar { gap: 8px; padding: 7px; }
+
+/* Quick archive shortcuts, page follow-next, viewer triage, duplicate cleaner */
+.ar-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 10px; }
+.ar-quick button { height: 26px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card-2); color: var(--fg-2); font-size: 12px; font-weight: 600; cursor: pointer; }
+.ar-quick button:hover { color: var(--fg); border-color: var(--fg-2); }
+.pg-deep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+.pg-deep-row .pg-deep { margin-bottom: 0; }
+.vw-triage { padding: 10px 14px 12px; border-top: 1px solid var(--line); background: rgba(10, 10, 12, 0.94); display: flex; flex-direction: column; gap: 8px; }
+.vw-triage[hidden] { display: none; }
+.vw-triage-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; }
+.vw-folders { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.vw-folders button { height: 26px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--card); color: var(--fg-2); font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.vw-folders button:hover { background: var(--card-2); color: var(--fg); border-color: var(--red); }
+.dd-group { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 8px; background: var(--bg); }
+.dd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--fg-2); margin-bottom: 6px; }
+.dd-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12px; }
+.dd-row img { width: 38px; height: 38px; object-fit: cover; border-radius: 6px; background: var(--card-2); flex: none; }
+.dd-row .dd-info { min-width: 0; flex: 1; }
+.dd-row .dd-info b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.dd-row .dd-info small { color: var(--mute); font-size: 11px; }
+.dd-keep { padding: 1px 6px; border-radius: 5px; background: rgba(34, 197, 94, 0.16); color: #86efac; font-size: 10.5px; font-weight: 700; }

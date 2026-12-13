@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "SaveX",
   "short_name": "SaveX",
-  "version": "2.6.1",
+  "version": "2.7.0",
   "description": "Save the photos and videos from social media posts you see, from a link or as you scroll.",
   "author": "XO",
   "homepage_url": "https://xo.st",
@@ -82,7 +82,25 @@
     "https://bsky.app/*",
     "https://*.bsky.app/*",
     "https://*.bsky.network/*",
-    "https://media.tenor.com/*"
+    "https://media.tenor.com/*",
+    "https://www.pinterest.com/*",
+    "https://pinterest.com/*",
+    "https://i.pinimg.com/*",
+    "https://*.pinimg.com/*",
+    "https://www.tumblr.com/*",
+    "https://*.media.tumblr.com/*",
+    "https://www.pixiv.net/*",
+    "https://i.pximg.net/*",
+    "https://www.artstation.com/*",
+    "https://*.artstation.com/*",
+    "https://mastodon.social/*",
+    "https://mastodon.online/*",
+    "https://mstdn.social/*",
+    "https://fosstodon.org/*",
+    "https://mas.to/*",
+    "https://hachyderm.io/*",
+    "https://files.mastodon.social/*",
+    "https://media.mastodon.online/*"
   ],
   "content_scripts": [
     {
@@ -270,6 +288,138 @@
       ],
       "js": [
         "src/platforms/bluesky/page.js",
+        "src/content/content.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.pinterest.com/*",
+        "https://pinterest.com/*"
+      ],
+      "js": [
+        "src/capture/core.js",
+        "src/platforms/pinterest/capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.pinterest.com/*",
+        "https://pinterest.com/*"
+      ],
+      "js": [
+        "src/platforms/pinterest/page.js",
+        "src/content/content.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.tumblr.com/*"
+      ],
+      "js": [
+        "src/capture/core.js",
+        "src/platforms/tumblr/capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.tumblr.com/*"
+      ],
+      "js": [
+        "src/platforms/tumblr/page.js",
+        "src/content/content.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.pixiv.net/*"
+      ],
+      "js": [
+        "src/capture/core.js",
+        "src/platforms/pixiv/capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.pixiv.net/*"
+      ],
+      "js": [
+        "src/platforms/pixiv/page.js",
+        "src/content/content.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.artstation.com/*"
+      ],
+      "js": [
+        "src/capture/core.js",
+        "src/platforms/artstation/capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://www.artstation.com/*"
+      ],
+      "js": [
+        "src/platforms/artstation/page.js",
+        "src/content/content.js"
+      ],
+      "css": [
+        "src/content/content.css"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://mastodon.social/*",
+        "https://mastodon.online/*",
+        "https://mstdn.social/*",
+        "https://fosstodon.org/*",
+        "https://mas.to/*",
+        "https://hachyderm.io/*"
+      ],
+      "js": [
+        "src/capture/core.js",
+        "src/platforms/mastodon/capture.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://mastodon.social/*",
+        "https://mastodon.online/*",
+        "https://mstdn.social/*",
+        "https://fosstodon.org/*",
+        "https://mas.to/*",
+        "https://hachyderm.io/*"
+      ],
+      "js": [
+        "src/platforms/mastodon/page.js",
         "src/content/content.js"
       ],
       "css": [

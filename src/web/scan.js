@@ -173,6 +173,26 @@
     }
   }
 
+  // Detect a same-origin "Next page" link for multi-page gallery crawling (scanDeep followNext).
+  function findNextPage() {
+    const sameOrigin = (u) => {
+      const a = abs(u);
+      if (!a || a.startsWith('blob:') || a === location.href) return null;
+      try { return new URL(a).origin === location.origin ? a : null; } catch { return null; }
+    };
+    const relNext = document.querySelector('link[rel="next"][href], a[rel="next"][href]');
+    if (relNext) { const u = sameOrigin(relNext.getAttribute('href')); if (u) return u; }
+    for (const a of document.querySelectorAll('a[href]')) {
+      const txt = (a.textContent || '').trim();
+      const aria = (a.getAttribute('aria-label') || a.getAttribute('title') || '').trim();
+      if (/^(?:next(?:\s+page)?|›|»|→)$/i.test(txt) || /\bnext\s+page\b/i.test(aria)) {
+        const u = sameOrigin(a.getAttribute('href'));
+        if (u) return u;
+      }
+    }
+    return null;
+  }
+
   const pub = meta('meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]')[0];
   // Apps whose title doesn't say what you're looking at: the open chat's name instead (Telegram Web K and A).
   const chat = /(^|\.)telegram\.org$/.test(location.hostname)
@@ -181,6 +201,7 @@
   return {
     page: location.href, top: window === window.top, title: chat ? `${chat} · Telegram` : document.title || '',
     published: pub && !isNaN(Date.parse(pub)) ? Date.parse(pub) : 0,
+    nextUrl: window === window.top ? findNextPage() : null,
     blobVideos, items: [...found.values()],
   };
 })();

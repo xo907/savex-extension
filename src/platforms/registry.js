@@ -25,11 +25,18 @@ export const PLATFORMS = {
     hostRx: /^https:\/\/(www\.)?instagram\.com\//,
     home: 'https://www.instagram.com/',
     postUrl: (username, code) => `https://www.instagram.com/p/${code}/`,
-    profileUrl: (username) => `https://www.instagram.com/${username}/`,
+    profileUrl: (username) => {
+      const m = String(username || '').match(/^([^/]+)\/saved$/i);
+      return m ? `https://www.instagram.com/${m[1]}/saved/all-posts/` : `https://www.instagram.com/${username}/`;
+    },
     repliesUrl: null, // Instagram has no replies tab
     // Instagram's keyword search needs a login; hashtag pages are the closest public feed.
     searchUrl: (query) => `https://www.instagram.com/explore/tags/${encodeURIComponent(String(query).replace(/^#/, '').replace(/\s+/g, ''))}/`,
-    parseUsername: (text) => String(text || '').trim().replace(/^https?:\/\/[^/]+\//, '').replace(/^@/, '').split(/[/?#]/)[0],
+    parseUsername: (text) => {
+      const t = String(text || '').trim().replace(/^https?:\/\/[^/]+\//, '').replace(/^@/, '');
+      const m = t.match(/^([^/?#]+)\/saved(?:\/|$)/i);
+      return m ? `${m[1]}/saved` : t.split(/[/?#]/)[0];
+    },
   },
   facebook: {
     id: 'facebook',
@@ -56,10 +63,14 @@ export const PLATFORMS = {
     hostRx: /^https:\/\/(mobile\.)?(x|twitter)\.com\//,
     home: 'https://x.com/',
     postUrl: (username, code) => `https://x.com/${username}/status/${code}`,
-    profileUrl: (username) => `https://x.com/${username}`,
-    repliesUrl: (username) => `https://x.com/${username}/with_replies`,
+    profileUrl: (username) => /^i\/bookmarks$/i.test(username) ? 'https://x.com/i/bookmarks' : `https://x.com/${username}`,
+    repliesUrl: (username) => /^i\/bookmarks$/i.test(username) ? null : `https://x.com/${username}/with_replies`,
     searchUrl: (query, { recent = false } = {}) => `https://x.com/search?q=${encodeURIComponent(query)}&f=${recent ? 'live' : 'top'}`,
-    parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?([a-z0-9-]+\.)*(x|twitter)\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0],
+    parseUsername: (text) => {
+      const t = String(text || '').trim();
+      if (/^(?:https?:\/\/)?(?:(?:www|mobile)\.)?(?:x|twitter)\.com\/i\/bookmarks/i.test(t) || /^(?:i\/)?bookmarks$/i.test(t)) return 'i/bookmarks';
+      return t.replace(/^(https?:\/\/)?([a-z0-9-]+\.)*(x|twitter)\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0];
+    },
   },
   reddit: {
     id: 'reddit',
@@ -71,10 +82,23 @@ export const PLATFORMS = {
       const m = String(code || '').match(/^c_([a-z0-9]+)_([a-z0-9]+)$/i);
       return m ? `https://www.reddit.com/comments/${m[1]}/_/${m[2]}/` : `https://www.reddit.com/comments/${code}/`;
     },
-    profileUrl: (username) => `https://www.reddit.com/user/${username}/submitted/`,
-    repliesUrl: (username) => `https://www.reddit.com/user/${username}/comments/`,
+    profileUrl: (username) => {
+      const u = String(username || '').trim();
+      if (/^me:(saved|upvoted)$/i.test(u)) return `https://www.reddit.com/user/me/${u.split(':')[1].toLowerCase()}/`;
+      const sub = u.match(/^r\/([A-Za-z0-9_]+)(?:\/(hot|new|top|rising))?$/i);
+      if (sub) return `https://www.reddit.com/r/${sub[1]}/${sub[2] ? sub[2].toLowerCase() + '/' : ''}`;
+      return `https://www.reddit.com/user/${u}/submitted/`;
+    },
+    repliesUrl: (username) => (/^(?:r\/|me:)/i.test(String(username || '')) ? null : `https://www.reddit.com/user/${username}/comments/`),
     searchUrl: (query, { recent = false } = {}) => `https://www.reddit.com/search/?q=${encodeURIComponent(query)}${recent ? '&sort=new' : ''}`,
-    parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?([a-z0-9-]+\.)*reddit\.com\/(user|u)\//i, '').replace(/^\/?u\//, '').replace(/^@/, '').split(/[/?#]/)[0],
+    parseUsername: (text) => {
+      const t = String(text || '').trim();
+      const me = t.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*reddit\.com\/(?:user|u)\/me\/(saved|upvoted)/i) || t.match(/^me:(saved|upvoted)$/i) || t.match(/^(saved|upvoted)$/i);
+      if (me) return `me:${me[1].toLowerCase()}`;
+      const sub = t.match(/^(?:https?:\/\/)?(?:[a-z0-9-]+\.)*reddit\.com\/r\/([A-Za-z0-9_]+)(?:\/(hot|new|top|rising))?/i) || t.match(/^\/?r\/([A-Za-z0-9_]+)(?:\/(hot|new|top|rising))?$/i);
+      if (sub) return sub[2] ? `r/${sub[1]}/${sub[2].toLowerCase()}` : `r/${sub[1]}`;
+      return t.replace(/^(https?:\/\/)?([a-z0-9-]+\.)*reddit\.com\/(user|u)\//i, '').replace(/^\/?u\//, '').replace(/^@/, '').split(/[/?#]/)[0];
+    },
   },
   tiktok: {
     id: 'tiktok',
@@ -101,6 +125,86 @@ export const PLATFORMS = {
     repliesUrl: null,
     searchUrl: (query) => `https://bsky.app/search?q=${encodeURIComponent(query)}`,
     parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?bsky\.app\/profile\//i, '').replace(/^@/, '').split(/[/?#]/)[0],
+  },
+  pinterest: {
+    id: 'pinterest',
+    name: 'Pinterest',
+    matches: ['https://www.pinterest.com/*', 'https://pinterest.com/*'],
+    hostRx: /^https:\/\/(?:www\.)?pinterest\.com\//,
+    home: 'https://www.pinterest.com/',
+    postUrl: (_username, code) => `https://www.pinterest.com/pin/${code}/`,
+    profileUrl: (username) => `https://www.pinterest.com/${username}/`,
+    repliesUrl: null,
+    searchUrl: (query) => `https://www.pinterest.com/search/pins/?q=${encodeURIComponent(query)}`,
+    parseUsername: (text) => {
+      const t = String(text || '').trim().replace(/^(https?:\/\/)?(www\.)?pinterest\.com\//i, '').replace(/^@/, '');
+      const parts = t.split(/[?#]/)[0].split('/').filter(Boolean);
+      if (parts.length >= 2 && !['pins', '_saved', '_created'].includes(parts[1].toLowerCase())) return `${parts[0]}/${parts[1]}`;
+      return parts[0] || '';
+    },
+  },
+  tumblr: {
+    id: 'tumblr',
+    name: 'Tumblr',
+    matches: ['https://www.tumblr.com/*'],
+    hostRx: /^https:\/\/(?:www\.)?tumblr\.com\//,
+    home: 'https://www.tumblr.com/',
+    postUrl: (username, code) => `https://www.tumblr.com/${username}/${code}`,
+    profileUrl: (username) => `https://www.tumblr.com/${username}`,
+    repliesUrl: null,
+    searchUrl: (query) => `https://www.tumblr.com/search/${encodeURIComponent(query)}`,
+    parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?(www\.)?tumblr\.com\/(?:blog\/(?:view\/)?)?/i, '').replace(/^@/, '').split(/[/?#]/)[0],
+  },
+  pixiv: {
+    id: 'pixiv',
+    name: 'Pixiv',
+    matches: ['https://www.pixiv.net/*'],
+    hostRx: /^https:\/\/www\.pixiv\.net\//,
+    home: 'https://www.pixiv.net/',
+    postUrl: (_username, code) => `https://www.pixiv.net/artworks/${code}`,
+    profileUrl: (username) => `https://www.pixiv.net/users/${username}/artworks`,
+    repliesUrl: null,
+    searchUrl: (query) => `https://www.pixiv.net/tags/${encodeURIComponent(query)}/artworks`,
+    parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?www\.pixiv\.net\/(?:en\/)?users\//i, '').replace(/^@/, '').split(/[/?#]/)[0],
+    mediaFetch: { cookies: true, referer: 'https://www.pixiv.net/', hosts: ['pixiv.net', 'pximg.net'] },
+  },
+  artstation: {
+    id: 'artstation',
+    name: 'ArtStation',
+    matches: ['https://www.artstation.com/*'],
+    hostRx: /^https:\/\/www\.artstation\.com\//,
+    home: 'https://www.artstation.com/',
+    postUrl: (_username, code) => `https://www.artstation.com/artwork/${code}`,
+    profileUrl: (username) => `https://www.artstation.com/${username}`,
+    repliesUrl: null,
+    searchUrl: (query) => `https://www.artstation.com/search?q=${encodeURIComponent(query)}`,
+    parseUsername: (text) => String(text || '').trim().replace(/^(https?:\/\/)?www\.artstation\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0],
+  },
+  mastodon: {
+    id: 'mastodon',
+    name: 'Mastodon',
+    matches: ['https://mastodon.social/*', 'https://mastodon.online/*', 'https://mstdn.social/*', 'https://fosstodon.org/*', 'https://mas.to/*', 'https://hachyderm.io/*'],
+    hostRx: /^https:\/\/(?:mastodon\.social|mastodon\.online|mstdn\.social|fosstodon\.org|mas\.to|hachyderm\.io)\//,
+    home: 'https://mastodon.social/',
+    postUrl: (username, code) => {
+      const [u, host = 'mastodon.social'] = String(username || '').replace(/^@/, '').split('@');
+      return `https://${host}/@${u}/${code}`;
+    },
+    profileUrl: (username) => {
+      const [u, host = 'mastodon.social'] = String(username || '').replace(/^@/, '').split('@');
+      return `https://${host}/@${u}`;
+    },
+    repliesUrl: (username) => {
+      const [u, host = 'mastodon.social'] = String(username || '').replace(/^@/, '').split('@');
+      return `https://${host}/@${u}/with_replies`;
+    },
+    searchUrl: (query) => `https://mastodon.social/search?q=${encodeURIComponent(query)}`,
+    parseUsername: (text) => {
+      const t = String(text || '').trim();
+      const m = t.match(/^https?:\/\/([^/]+)\/@([^/?#]+)/i);
+      if (m) return m[2].includes('@') ? m[2] : `${m[2]}@${m[1]}`;
+      return t.replace(/^@/, '').split(/[/?#]/)[0];
+    },
   },
 };
 
@@ -195,6 +299,36 @@ const POST_LINKS = {
     posts: [/^https:\/\/bsky\.app\/profile\/([^/]+)\/post\/([A-Za-z0-9]+)/],
     url: (user, code) => `https://bsky.app/profile/${user}/post/${code}`,
     login: /bsky\.app\/login/,
+  },
+  pinterest: {
+    host: /^https:\/\/(?:www\.)?pinterest\.com(?:\/|$)/,
+    posts: [/^https:\/\/(?:www\.)?pinterest\.com\/pin\/()(\d{6,})/],
+    url: (_user, code) => `https://www.pinterest.com/pin/${code}/`,
+    login: /pinterest\.com\/login/,
+  },
+  tumblr: {
+    host: /^https:\/\/(?:www\.)?tumblr\.com(?:\/|$)/,
+    posts: [/^https:\/\/(?:www\.)?tumblr\.com\/([A-Za-z0-9-]+)\/(\d{8,})/],
+    url: (user, code) => `https://www.tumblr.com/${user}/${code}`,
+    login: /tumblr\.com\/login/,
+  },
+  pixiv: {
+    host: /^https:\/\/www\.pixiv\.net(?:\/|$)/,
+    posts: [/^https:\/\/www\.pixiv\.net\/(?:en\/)?artworks\/()(\d{5,})/],
+    url: (_user, code) => `https://www.pixiv.net/artworks/${code}`,
+    login: /accounts\.pixiv\.net\/login/,
+  },
+  artstation: {
+    host: /^https:\/\/www\.artstation\.com(?:\/|$)/,
+    posts: [/^https:\/\/www\.artstation\.com\/artwork\/()([A-Za-z0-9]+)/],
+    url: (_user, code) => `https://www.artstation.com/artwork/${code}`,
+    login: /artstation\.com\/users\/sign_in/,
+  },
+  mastodon: {
+    host: /^https:\/\/(?:mastodon\.social|mastodon\.online|mstdn\.social|fosstodon\.org|mas\.to|hachyderm\.io)(?:\/|$)/,
+    posts: [/^https:\/\/(?:mastodon\.social|mastodon\.online|mstdn\.social|fosstodon\.org|mas\.to|hachyderm\.io)\/@([^/]+)\/(\d{6,})/],
+    url: null,
+    login: /\/auth\/sign_in/,
   },
 };
 

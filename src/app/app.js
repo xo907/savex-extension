@@ -1,6 +1,7 @@
 import * as db from '../lib/db.js';
 import { loadSettings, saveSettings, mergeDefaults, evaluate, renderFilename, isNsfw, aiScore, DEFAULTS } from '../lib/settings.js';
 import { sha256Hex, dHash } from '../lib/hash.js';
+import { groupDuplicates } from '../lib/dedupe.js';
 import { keyStore, encryptBlob, decryptBlob, EXT as SXE_EXT } from '../lib/sxe.js';
 import { allowedMediaUrl, allowedWebMediaUrl, siteOrigins } from '../lib/hosts.js';
 import { PLATFORMS, platformOf, platformForUrl, findPostLink } from '../platforms/registry.js';
@@ -259,6 +260,7 @@ function postState(p) {
 function filtered() {
   const q = filters.q.toLowerCase().trim();
   return posts.filter(p => {
+    if (p.dismissed) return false;
     const kinds = p.media?.map(m => m.kind) || [];
     if (!kinds.length) return false; // text-only posts have nothing to save
     if (filters.platform && p.platform !== filters.platform) return false;
@@ -365,15 +367,22 @@ $('#grid').addEventListener('click', async (e) => {
     return loadPosts();
   }
   if (a === 'open') return chrome.tabs.create({ url: p.url });
-  if (a === 'view') return openViewer(libraryMedia(p), 0, 'library');
+  if (a === 'view') {
+    const all = filtered();
+    const flat = all.flatMap(post => libraryMedia(post));
+    const idx = flat.findIndex(m => m.postId === p.id);
+    return openViewer(flat.length ? flat : libraryMedia(p), Math.max(0, idx), 'library');
+  }
   if (a === 'more') return openCardMenu(p, e.target.closest('button'));
   return cardAction(a, p, item);
 });
 
+const THREAD_PLATFORMS = new Set(['x', 'threads', 'bluesky', 'reddit', 'mastodon']);
 function openCardMenu(p, btn) {
   const u = p.user?.username;
   const m = $('#cardMenu');
   m.innerHTML = `<button data-m="archive">Save everything from @${esc(u)}</button>
+    ${THREAD_PLATFORMS.has(p.platform) ? '<button data-m="thread">Save thread (HTML + MD)</button>' : ''}
     <button data-m="nsfw">${S.nsfwUsers.includes(u) ? 'Stop treating' : 'Treat'} @${esc(u)} as NSFW</button>
     <button data-m="block" class="danger">Never save @${esc(u)}</button>`;
   m.dataset.id = p.id;
@@ -403,6 +412,12 @@ async function cardAction(a, p, item) {
     syncArPlatformUI();
     $('#arUser').focus();
     return;
+  }
+  if (a === 'thread') {
+    const r = await msg('saveThread', { postId: p.id });
+    if (r?.error) return toast(r.error);
+    toast(`Saved thread (${r.posts} posts, ${r.queued} files) to Downloads/${r.path}`);
+    return refresh();
   }
   if (a === 'nsfw') {
     const on = !S.nsfwUsers.includes(u);
@@ -519,12 +534,29 @@ $('#arUser').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#arS
 function syncArPlatformUI() {
   const detected = platformForUrl($('#arUser').value)?.id;
   if (detected && $('#arPlatform').value !== detected) $('#arPlatform').value = detected;
-  const isReddit = $('#arPlatform').value === 'reddit';
-  $('#arPrefix').textContent = isReddit ? 'u/' : '@';
-  $('#arRedditOpts').hidden = !isReddit;
-  $('#arInspect').hidden = !isReddit;
+  const plat = $('#arPlatform').value;
+  const isReddit = plat === 'reddit';
+  const rawVal = $('#arUser').value.trim();
+  $('#arPrefix').textContent = isReddit ? (/^r\//i.test(rawVal) ? '' : 'u/') : '@';
+  $('#arRedditOpts').hidden = !isReddit || /^(?:r\/|me:)/i.test(rawVal);
+  $('#arInspect').hidden = !isReddit || /^(?:r\/|me:)/i.test(rawVal);
   $('#arExportLogRow').hidden = !isReddit || !$('#arHidden').checked;
+  const quick = $('#arQuickPills');
+  const shortcuts = plat === 'reddit'
+    ? [{ label: 'Saved posts', val: 'me:saved' }, { label: 'Upvoted', val: 'me:upvoted' }, { label: 'Subreddit…', val: 'r/' }]
+    : plat === 'x'
+      ? [{ label: 'Bookmarks', val: 'i/bookmarks' }]
+      : [];
+  quick.hidden = !shortcuts.length;
+  quick.innerHTML = shortcuts.map(s => `<button type="button" data-q="${esc(s.val)}">${esc(s.label)}</button>`).join('');
 }
+$('#arQuickPills').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-q]'); if (!b) return;
+  $('#arUser').value = b.dataset.q;
+  arFilled = '';
+  syncArPlatformUI();
+  $('#arUser').focus();
+});
 $('#arPlatform').addEventListener('change', syncArPlatformUI);
 $('#arUser').addEventListener('input', syncArPlatformUI);
 $('#arHidden').addEventListener('change', syncArPlatformUI);
@@ -835,6 +867,7 @@ $('#rdSaveAll').addEventListener('click', async () => {
   toast(queued ? `Queued ${num(queued)} file${queued > 1 ? 's' : ''}${duplicate ? ` · ${num(duplicate)} already saved` : ''}` : 'Already saved: every visible file is in your library');
 });
 chrome.runtime.onMessage.addListener((m) => {
+  if (m?.type === 'openRedditUser' && m.username) { openRedditInspect(m.username, 250); return; }
   if (m?.type !== 'redditInspectProgress' || m.requestId !== RD.requestId || !RD.loading) return;
   const ph = PHASE_LABELS[m.phase] || m.phase || 'searching';
   $('#rdStatus').textContent = `Checking ${ph}… ${num(m.posts)} posts · ${num(m.comments)} comments${m.sourceSummary ? ` · ${m.sourceSummary}` : ''}`;
@@ -1464,13 +1497,13 @@ function renderPage() {
     f.items.length ? 'Try another filter, or show small pictures too.' : "Scroll the page so it loads its pictures, or start the video, then press Look again.");
   $('#pgGrid').innerHTML = list.map(i => {
     const k = pgKind(i), stream = i.kind === 'hls' || i.kind === 'dash';
-    const pic = i.preview || (i.url.startsWith('blob:') ? null : k === 'image' ? i.url : i.poster);
+    const pic = i.preview || (i.url.startsWith('blob:') ? null : k === 'image' ? (i.fallbackUrl || i.url) : i.poster);
     const label = stream ? 'Stream' : k === 'image' ? (i.w ? `${i.w}×${i.h}` : 'Photo') : k === 'audio' ? 'Sound' : 'Video';
     return `<div class="pg-item${PG.chosen.has(i.url) ? ' on' : ''}" data-url="${esc(i.url)}" title="${esc(i.alt || i.url)}">
       ${pic ? `<img src="${esc(pic)}" referrerpolicy="no-referrer" loading="lazy" alt="">` : `<div class="ph">${k === 'audio' ? '♪' : '▶'}</div>`}
       <span class="tick"></span>
       <button class="pg-zoom" data-zoom title="View">${I.expand}</button>
-      <div class="meta"><span class="kind${stream ? ' stream' : ''}">${esc(label)}</span>${i.duration ? `<span>${Math.floor(i.duration / 60)}:${String(Math.round(i.duration % 60)).padStart(2, '0')}</span>` : ''}</div>
+      <div class="meta"><span class="kind${stream ? ' stream' : ''}">${esc(label)}${i.upgraded ? ' · HD' : ''}</span>${i.duration ? `<span>${Math.floor(i.duration / 60)}:${String(Math.round(i.duration % 60)).padStart(2, '0')}</span>` : ''}</div>
     </div>`;
   }).join('');
   for (const img of $$('#pgGrid img')) img.addEventListener('error', () => { img.remove(); }, { once: true });
@@ -1496,17 +1529,20 @@ $('#pgDeep').addEventListener('click', async () => {
   btn.textContent = 'Stop';
   const keep = PG.found;
   if (!keep) pgEmpty('Looking through the page…', 'SaveX scrolls it for you. Leave this tab on screen.');
-  const r = await msg('scanDeep', { tabId: tab.id });
+  const followNext = $('#pgFollowNext').checked;
+  const r = await msg('scanDeep', { tabId: tab.id, followNext });
   deepRunning = false;
   btn.textContent = 'Look through the whole page';
   if (r?.error) return toast(r.error);
   PG.found = r;
   renderPage();
-  toast(`Found ${num(r.items.length)} after ${num(r.steps || 0)} screen${r.steps === 1 ? '' : 's'}`);
+  const pgText = r.pages > 1 ? ` across ${num(r.pages)} pages` : '';
+  toast(`Found ${num(r.items.length)} after ${num(r.steps || 0)} screen${r.steps === 1 ? '' : 's'}${pgText}`);
 });
 chrome.runtime.onMessage.addListener((m) => {
   if (m?.type !== 'scanProgress' || m.tabId !== PG.tab?.id || !deepRunning) return;
-  $('#pgDeep').textContent = `Stop · ${num(m.found)} found, ${num(m.step)} screen${m.step === 1 ? '' : 's'}`;
+  const pg = m.pages > 1 ? `, page ${num(m.pages)}` : '';
+  $('#pgDeep').textContent = `Stop · ${num(m.found)} found, ${num(m.step)} screen${m.step === 1 ? '' : 's'}${pg}`;
 });
 $('#pgRefresh').addEventListener('click', () => scanPage({ ask: true }));
 $('#pgSmall').addEventListener('change', renderPage);
@@ -1590,6 +1626,7 @@ function libraryMedia(p) {
     url: m.url, stream: m.stream || null, pull: m.pull || null, preview: m.thumb?.startsWith('data:') ? m.thumb : null,
     kind: m.kind === 'gif' ? (/\.gif(?:$|[?#])/i.test(m.url) ? 'image' : 'video') : m.kind,
     poster: m.poster || (m.kind === 'video' ? m.thumb : null), web, platform: p.platform,
+    postId: p.id, post: p, username: p.user?.username || '',
     title: web ? (p.caption || p.user?.username) : '@' + (p.user?.username || ''), page: p.url,
   }));
 }
@@ -1620,9 +1657,58 @@ function stopMedia() {
   if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
 }
 function viewerKeys(e) {
+  if (e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeViewer(); }
   else if (e.key === 'ArrowLeft') { e.preventDefault(); stepViewer(-1); }
   else if (e.key === 'ArrowRight') { e.preventDefault(); stepViewer(1); }
+  else if (V.mode === 'library' && V.list[V.i]?.postId) {
+    const k = e.key.toLowerCase();
+    if (k === 's') { e.preventDefault(); triageAction('save'); }
+    else if (k === 'x') { e.preventDefault(); triageAction('dismiss'); }
+    else if (k === 'n') { e.preventDefault(); triageAction('nsfw'); }
+    else if (k === 'b') { e.preventDefault(); triageAction('block'); }
+    else if (/^[1-5]$/.test(k)) {
+      const folder = (S.quickFolders || DEFAULTS.quickFolders)[Number(k) - 1];
+      if (folder) { e.preventDefault(); triageAction('folder', folder); }
+    }
+  }
+}
+
+async function triageAction(act, folder = null) {
+  const it = V.list[V.i];
+  if (!it?.postId) return;
+  const u = it.username;
+  if (act === 'save' || act === 'folder') {
+    const r = await msg('downloadPosts', { ids: [it.postId], ...(folder ? { folder } : {}) });
+    const label = folder ? folder.split('/').pop() : 'Downloads';
+    toast(r?.queued ? `Saving to ${label}${r.resumed ? ' · resumed' : ''}` : 'Already saved');
+    refresh();
+    if (V.i < V.list.length - 1) stepViewer(1);
+    return;
+  }
+  if (act === 'dismiss') {
+    await msg('dismissPost', { id: it.postId, dismissed: true });
+    posts = posts.filter(p => p.id !== it.postId);
+    V.list = V.list.filter(x => x.postId !== it.postId);
+    toast('Dismissed from Library');
+    renderLibrary();
+    if (!V.list.length) return closeViewer();
+    if (V.i >= V.list.length) V.i = V.list.length - 1;
+    return showViewer();
+  }
+  if (act === 'nsfw' && u) {
+    const on = !S.nsfwUsers.includes(u);
+    await patchSetting('nsfwUsers', on ? [...S.nsfwUsers, u] : S.nsfwUsers.filter(x => x !== u));
+    fillSettings(); renderLibrary();
+    toast(on ? `@${u} tagged NSFW` : `@${u} untagged`);
+    return;
+  }
+  if (act === 'block' && u) {
+    if (!S.blockUsers.includes(u)) await patchSetting('blockUsers', [...S.blockUsers, u]);
+    fillSettings();
+    toast(`@${u} blocked from auto-saving`);
+    if (V.i < V.list.length - 1) stepViewer(1);
+  }
 }
 function stepViewer(d) {
   const n = V.i + d;
@@ -1652,6 +1738,14 @@ async function showViewer() {
   $('#vwTab').hidden = !/^https?:/.test(it.url) || !!it.stream;
   $('#vwPip').hidden = true;
   $('#vwBar').hidden = V.mode !== 'page';
+  const showTriage = V.mode === 'library' && !!it.postId;
+  $('#vwTriage').hidden = !showTriage;
+  if (showTriage) {
+    const folders = (S.quickFolders || DEFAULTS.quickFolders).slice(0, 5);
+    $('#vwFolders').innerHTML = folders.map((f, idx) =>
+      `<button type="button" data-f="${esc(f)}" title="Save to ${esc(f)} (key ${idx + 1})"><span class="kbd">${idx + 1}</span>${esc(f.split('/').pop())}</button>`
+    ).join('');
+  }
   if (V.mode === 'page') $('#vwPick').textContent = PG.chosen.has(it.url) ? '✓ Selected' : 'Select';
   stage.replaceChildren(vwMessage('Loading…', '', it.preview));
 
@@ -1776,6 +1870,115 @@ $('#vwSave').addEventListener('click', async () => {
   const found = PG.found?.items.find(x => x.url === it.url);
   if (found && await savePageItems([found])) { PG.chosen.delete(it.url); $('#vwPick').textContent = 'Select'; pgBar(); }
 });
+$('#vwTrSave').addEventListener('click', () => triageAction('save'));
+$('#vwTrDismiss').addEventListener('click', () => triageAction('dismiss'));
+$('#vwTrNsfw').addEventListener('click', () => triageAction('nsfw'));
+$('#vwTrBlock').addEventListener('click', () => triageAction('block'));
+$('#vwFolders').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-f]');
+  if (b) triageAction('folder', b.dataset.f);
+});
+
+// ------------------------------------------------------------------ local duplicate folder cleaner
+let dedupePreviewUrls = [];
+function clearDedupeUrls() { for (const u of dedupePreviewUrls) URL.revokeObjectURL(u); dedupePreviewUrls = []; }
+async function imageDims(file) {
+  try {
+    const bmp = await createImageBitmap(file);
+    const out = { w: bmp.width, h: bmp.height };
+    bmp.close();
+    return out;
+  } catch { return { w: 0, h: 0 }; }
+}
+$('#dedupeBtn').addEventListener('click', async () => {
+  let dir;
+  try { dir = await window.showDirectoryPicker({ mode: 'readwrite' }); }
+  catch (e) {
+    if (e.name === 'AbortError') return;
+    toast('Folder picking is unavailable here. Opening a full tab…');
+    return chrome.tabs.create({ url: chrome.runtime.getURL('src/app/app.html#settings') });
+  }
+  clearDedupeUrls();
+  const status = $('#dedupeStatus'), btn = $('#dedupeBtn'), box = $('#dedupeBox');
+  btn.disabled = true; box.hidden = true; box.innerHTML = '';
+  const RX = /\.(jpe?g|png|webp|gif|heic|avif|mp4|mov|webm|m4v)$/i;
+  const records = [];
+  async function walk(handle, prefix) {
+    for await (const [name, h] of handle.entries()) {
+      const path = prefix ? `${prefix}/${name}` : name;
+      if (h.kind === 'directory') { await walk(h, path); continue; }
+      if (!RX.test(name)) continue;
+      try {
+        const file = await h.getFile();
+        const isVideo = /\.(mp4|mov|webm|m4v)$/i.test(name);
+        const sha256 = await sha256Hex(await file.arrayBuffer());
+        const phash = isVideo ? null : await dHash(file).catch(() => null);
+        const dims = isVideo ? { w: 0, h: 0 } : await imageDims(file);
+        records.push({ path, name, dir: handle, file, size: file.size, kind: isVideo ? 'video' : 'image', sha256, phash, w: dims.w, h: dims.h });
+      } catch { /* unreadable */ }
+      if (records.length % 10 === 0) status.textContent = `Scanning… ${num(records.length)} files`;
+    }
+  }
+  try {
+    await walk(dir, '');
+    const groups = groupDuplicates(records, S.perceptualThreshold ?? 6);
+    if (!groups.length) {
+      status.textContent = `Scanned ${num(records.length)} files in "${dir.name}" · no duplicates found.`;
+    } else {
+      const totalDupes = groups.reduce((n, g) => n + g.dupes.length, 0);
+      const reclaim = groups.reduce((n, g) => n + g.reclaimBytes, 0);
+      status.textContent = `Found ${num(groups.length)} duplicate group${groups.length === 1 ? '' : 's'} (${num(totalDupes)} extra files, ${bytes(reclaim)} reclaimable).`;
+      showDedupeGroups(groups);
+    }
+  } catch (e) { status.textContent = 'Scan stopped: ' + e.message; }
+  btn.disabled = false;
+});
+
+function showDedupeGroups(groups) {
+  const box = $('#dedupeBox');
+  const flatMap = new Map();
+  let seq = 0;
+  box.hidden = false;
+  box.innerHTML = `<div class="enc-list">${groups.slice(0, 120).map((g, gi) => {
+    const rows = g.items.map((it) => {
+      const id = 'dd_' + (++seq);
+      flatMap.set(id, it);
+      const isKeep = it === g.keep;
+      let thumb = '';
+      if (it.kind === 'image' && dedupePreviewUrls.length < 180) {
+        const u = URL.createObjectURL(it.file);
+        dedupePreviewUrls.push(u);
+        thumb = `<img src="${u}" alt="">`;
+      }
+      return `<label class="dd-row"><input type="checkbox" data-dd="${id}" ${isKeep ? '' : 'checked'}>${thumb}<span class="dd-info"><b>${esc(it.path)}</b><small>${[it.w ? `${it.w}×${it.h}` : '', bytes(it.size)].filter(Boolean).join(' · ')}</small></span>${isKeep ? '<span class="dd-keep">Best</span>' : ''}</label>`;
+    }).join('');
+    return `<div class="dd-group"><div class="dd-head"><b>Group #${gi + 1} · ${g.reason === 'exact' ? 'Exact match' : 'Visual match'}</b><span>${g.items.length} files</span></div>${rows}</div>`;
+  }).join('')}</div>
+  <div class="field-row"><button class="btn primary" id="dedupeDel" type="button"></button><button class="link" id="dedupeCancel" type="button">Close</button></div>`;
+  const chosen = () => $$('input[data-dd]:checked', box).map(i => flatMap.get(i.dataset.dd)).filter(Boolean);
+  const syncLabel = () => {
+    const list = chosen();
+    const sum = list.reduce((n, f) => n + f.size, 0);
+    $('#dedupeDel').textContent = `Delete ${num(list.length)} selected (${bytes(sum)})`;
+    $('#dedupeDel').disabled = !list.length;
+  };
+  box.onchange = syncLabel;
+  syncLabel();
+  $('#dedupeCancel').addEventListener('click', () => { clearDedupeUrls(); box.hidden = true; box.innerHTML = ''; });
+  $('#dedupeDel').addEventListener('click', async () => {
+    const list = chosen();
+    if (!list.length) return;
+    if (!confirm(`Permanently delete ${list.length} duplicate file${list.length === 1 ? '' : 's'} from disk?`)) return;
+    let deleted = 0, failed = 0;
+    for (const it of list) {
+      try { await it.dir.removeEntry(it.name); deleted++; } catch { failed++; }
+    }
+    clearDedupeUrls();
+    box.hidden = true; box.innerHTML = '';
+    $('#dedupeStatus').textContent = `Deleted ${num(deleted)} duplicate file${deleted === 1 ? '' : 's'}${failed ? ` (${failed} failed)` : ''}.`;
+    toast(`Deleted ${num(deleted)} duplicate files`);
+  });
+}
 
 function saveFile(name, text, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -1807,6 +2010,26 @@ $('#importFile').addEventListener('change', async (e) => {
     const clean = Object.fromEntries(Object.entries(data).filter(([k]) => k in DEFAULTS));
     S = await saveSettings(clean); fillSettings(); renderCreators(); toast('Settings imported');
   } catch { toast('That file is not a SaveX settings export'); }
+  e.target.value = '';
+});
+$('#exportBackup').addEventListener('click', async () => {
+  const r = await msg('exportBackup');
+  if (r?.error) return toast(r.error);
+  saveFile(`savex-backup-${new Date().toISOString().slice(0, 10)}.savex`, JSON.stringify(r), 'application/json');
+  toast(`Exported backup (${num((r.files || []).length)} hashes)`);
+});
+$('#importBackup').addEventListener('click', () => $('#importBackupFile').click());
+$('#importBackupFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const backup = JSON.parse(await f.text());
+    const r = await msg('importBackup', { backup });
+    if (r?.error) toast(r.error);
+    else {
+      S = await loadSettings(); fillSettings(); renderCreators(); refresh();
+      toast(`Backup restored · ${num(r.hashesAdded || 0)} new file hashes imported`);
+    }
+  } catch { toast('That file is not a valid SaveX backup (.savex)'); }
   e.target.value = '';
 });
 $('#clearLibrary').addEventListener('click', async () => {
@@ -1859,4 +2082,9 @@ setInterval(() => { if (!document.hidden) refresh(); }, 15000);
   fillSettings();
   showTab(store.get('tab', 'library'));
   await Promise.all([refresh(), loadPosts()]);
+  const { openRedditUser } = await chrome.storage.session.get('openRedditUser').catch(() => ({}));
+  if (openRedditUser) {
+    chrome.storage.session.remove('openRedditUser').catch(() => {});
+    openRedditInspect(openRedditUser, 250);
+  }
 })();

@@ -5,6 +5,9 @@ import { DEFAULTS, loadSettings, saveSettings, evaluate, isNsfw, needsAi, render
 import { splitHash, hamming } from './lib/hash.js';
 import { wantsEncryption, EXT as SXE_EXT } from './lib/sxe.js';
 import { allowedMediaUrl, allowedWebMediaUrl, isYouTube, siteOrigins } from './lib/hosts.js';
+import { buildGalleryHtml } from './lib/gallery.js';
+import { orderThreadPosts, buildThreadHtml, buildThreadMarkdown } from './lib/thread.js';
+import { upgradeImageUrl } from './lib/url-upgrade.js';
 import { PLATFORMS, platformOf, platformForUrl, ALL_MATCHES, DEFAULT_PLATFORM, findPostLink, parsePostLink, isLoginWall } from './platforms/registry.js';
 import { fetchHiddenRedditProfile, buildRedditTranscriptHtml, buildRedditTranscriptJson, resolveExternalRedditMedia, formatSourceSummary } from './platforms/reddit/archive.js';
 
@@ -1068,8 +1071,13 @@ async function scanTab(tabId) {
       // file type in its address (a site's service worker making it, like Telegram Web's /stream/ and /progressive/).
       const sameSite = (() => { try { return new URL(it.url).origin === frameOrigin; } catch { return false; } })();
       const pull = it.url.startsWith('blob:') || (sameSite && (it.kind === 'video' || it.kind === 'audio') && !/\.(mp4|m4v|mov|webm|mkv|mp3|m4a|aac|ogg|opus|wav|flac)(?:$|[?#])/i.test(it.url));
-      items.set(it.url, {
-        url: it.url, kind: it.kind, w: Number(it.w) || 0, h: Number(it.h) || 0, from: String(it.from || ''), alt: String(it.alt || '').slice(0, 200),
+      const up = !pull && it.kind === 'image' ? upgradeImageUrl(it.url) : { url: it.url, upgraded: false, fallbackUrl: null };
+      const finalUrl = up.upgraded && allowedWebMediaUrl(up.url) ? up.url : it.url;
+      const fallbackUrl = up.upgraded && finalUrl !== it.url ? up.fallbackUrl : null;
+      if (items.has(finalUrl)) continue;
+      items.set(finalUrl, {
+        url: finalUrl, fallbackUrl, upgraded: !!fallbackUrl,
+        kind: it.kind, w: Number(it.w) || 0, h: Number(it.h) || 0, from: String(it.from || ''), alt: String(it.alt || '').slice(0, 200),
         poster: it.poster && allowedWebMediaUrl(it.poster) && !it.poster.startsWith('blob:') ? it.poster : null, duration: Number(it.duration) || 0,
         preview: typeof it.preview === 'string' && it.preview.startsWith('data:image/') && it.preview.length < 200e3 ? it.preview : null,
         pull: pull ? { tabId, frameId: r.frameId ?? 0 } : null,
@@ -1081,6 +1089,7 @@ async function scanTab(tabId) {
   const streams = [...items.values()].filter(i => i.kind === 'hls' || i.kind === 'dash').length;
   return {
     page: top?.page || tab.url, title: top?.title || tab.title || '', published: top?.published || 0,
+    nextUrl: top?.nextUrl || null,
     items: [...items.values()], hiddenVideos: blobVideos && !streams ? blobVideos : 0,
   };
 }
@@ -1242,12 +1251,14 @@ async function pullFromTab({ tabId, frameId }, url, id, portName = 'savex-pull',
  *  Telegram only has the messages near what's on screen, and loads photos as they come into view. Reports
  *  progress to the panel ("scanProgress"); a "scanStop" message ends it early. */
 const deepStops = new Set();
-async function scanDeep(tabId, maxSteps = 80) {
+async function scanDeep(tabId, maxSteps = 80, { followNext = false, maxPages = 20 } = {}) {
   deepStops.delete(tabId);
   const first = await scanTab(tabId);
   if (first.error) return first;
   const items = new Map(first.items.map(i => [i.url, i]));
-  let still = 0, step = 0;
+  const visitedPages = new Set([first.page]);
+  let curNext = first.nextUrl || null;
+  let pages = 1, still = 0, step = 0;
   for (; step < maxSteps && !deepStops.has(tabId); step++) {
     const [{ result: moved } = {}] = await chrome.scripting.executeScript({ target: { tabId }, world: 'MAIN', func: () => {
       // The thing that scrolls: the biggest visible scrolling box (a chat's message list), else the page.
@@ -1266,20 +1277,41 @@ async function scanDeep(tabId, maxSteps = 80) {
     await new Promise(r => setTimeout(r, 1300));                 // for what that brought into view to load
     const r = await scanTab(tabId);
     if (r.error) break;
+    if (r.nextUrl) curNext = r.nextUrl;
     let added = 0;
     for (const i of r.items) {
       const old = items.get(i.url);
       if (!old) { items.set(i.url, i); added++; }
       else if (!old.preview && i.preview) old.preview = i.preview;
     }
-    // At the end (top of a chat, bottom of a page) twice in a row with nothing new: done.
+    // At the end (top of a chat, bottom of a page) twice in a row with nothing new: follow Next page or stop.
     still = !moved?.moved && !moved?.grew && !added ? still + 1 : 0;
-    chrome.runtime.sendMessage({ type: 'scanProgress', tabId, step: step + 1, found: items.size }).catch(() => {});
-    if (still >= 2) break;
+    chrome.runtime.sendMessage({ type: 'scanProgress', tabId, step: step + 1, found: items.size, pages }).catch(() => {});
+    if (still >= 2) {
+      if (followNext && curNext && pages < maxPages && !visitedPages.has(curNext) && allowedWebMediaUrl(curNext)) {
+        visitedPages.add(curNext);
+        pages++;
+        still = 0;
+        const nextTarget = curNext;
+        curNext = null;
+        try {
+          await chrome.tabs.update(tabId, { url: nextTarget });
+          await waitForPage(tabId);
+          await new Promise(res => setTimeout(res, 1000));
+          const nr = await scanTab(tabId);
+          if (nr.error) break;
+          curNext = nr.nextUrl || null;
+          for (const i of nr.items) if (!items.has(i.url)) items.set(i.url, i);
+          chrome.runtime.sendMessage({ type: 'scanProgress', tabId, step: step + 1, found: items.size, pages }).catch(() => {});
+          continue;
+        } catch { break; }
+      }
+      break;
+    }
   }
   deepStops.delete(tabId);
   await dropVariants(items);
-  return { ...first, items: [...items.values()], steps: step };
+  return { ...first, items: [...items.values()], steps: step, pages };
 }
 
 const slug = (t) => String(t || '').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40);
@@ -1304,7 +1336,8 @@ async function saveWebMedia({ page, title, published, items }) {
     let index = media.findIndex(m => m.url === it.url);
     if (index < 0) {
       const poster = it.poster && allowedWebMediaUrl(it.poster) && !it.poster.startsWith('blob:') ? it.poster : null;
-      media.push({ kind: stream ? 'video' : it.kind, url: it.url, stream, poster, thumb: preview || (pull ? null : it.kind === 'image' ? it.url : poster),
+      const fallbackUrl = it.fallbackUrl && allowedWebMediaUrl(it.fallbackUrl) && !it.fallbackUrl.startsWith('blob:') ? it.fallbackUrl : null;
+      media.push({ kind: stream ? 'video' : it.kind, url: it.url, fallbackUrl, stream, poster, thumb: preview || (pull ? null : it.kind === 'image' ? (fallbackUrl || it.url) : poster),
                    w: Number(it.w) || 0, h: Number(it.h) || 0, pull });
       index = media.length - 1;
     } else if (pull) media[index].pull = pull;      // (the tab it's in now)
@@ -2223,7 +2256,7 @@ const handlers = {
 
   async scanTab(msg) { return scanTab(msg.tabId); },
   async scanUrl(msg) { return scanUrl(msg.url); },
-  async scanDeep(msg) { return scanDeep(msg.tabId); },
+  async scanDeep(msg) { return scanDeep(msg.tabId, msg.maxSteps || 80, { followNext: !!msg.followNext }); },
   async scanStop(msg) { deepStops.add(msg.tabId); return { ok: true }; },
   // The panel's viewer: a file only its page can read, sent to the panel ("savex-preview") instead of being saved.
   async previewPull(msg) {
@@ -2262,7 +2295,69 @@ const handlers = {
     const p = records[0];
     const media = p.media.map((m, index) => ({ ...m, index }));
     const resumed = await resumeForManual();
-    return { ...(await enqueue(p, media, { source: 'manual', template: settings.feedTemplate })), resumed };
+    const folder = String(msg.folder || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
+    const template = folder ? `${folder}/{date}_{username}_{code}_{index}.{ext}` : settings.feedTemplate;
+    return { ...(await enqueue(p, media, { source: 'manual', template })), resumed };
+  },
+
+  async dismissPost(msg) {
+    const p = await db.get('posts', msg.id);
+    if (!p) return { ok: false };
+    p.dismissed = msg.dismissed !== false;
+    await db.put('posts', p);
+    notifyUI();
+    return { ok: true };
+  },
+
+  async openRedditBrowser(msg, sender) {
+    const username = PLATFORMS.reddit.parseUsername(msg.username);
+    if (!username) return { error: 'Missing Reddit username' };
+    await chrome.storage.session.set({ openRedditUser: username });
+    if (sender.tab?.windowId != null) chrome.sidePanel.open({ windowId: sender.tab.windowId }).catch(() => {});
+    chrome.runtime.sendMessage({ type: 'openRedditUser', username }).catch(() => {});
+    return { ok: true, username };
+  },
+
+  async saveThread(msg) {
+    let candidates = Array.isArray(msg.posts) ? msg.posts : [];
+    let rootCode = msg.rootCode || null;
+    if (!candidates.length && msg.postId) {
+      const root = await db.get('posts', msg.postId);
+      if (!root) return { error: 'Post not found' };
+      rootCode = root.code;
+      const byUser = await db.byIndex('posts', 'username', (root.user?.username || '').toLowerCase());
+      candidates = byUser.filter(p => p.platform === root.platform && Math.abs((p.takenAt || 0) - (root.takenAt || 0)) < 24 * 3600e3);
+      if (!candidates.some(p => p.id === root.id)) candidates.push(root);
+    }
+    const ordered = orderThreadPosts(candidates, rootCode);
+    if (!ordered.length) return { error: 'No thread posts captured on this page yet' };
+    const { records } = await upsertPosts(ordered, 'manual');
+    const finalPosts = orderThreadPosts(records, rootCode);
+    const first = finalPosts[0];
+    const plat = platformOf(first.platform || msg.platform);
+    const safeUser = String(first.user?.username || 'unknown').replace(/[^\w.-]+/g, '_');
+    const date = (first.takenAt ? new Date(first.takenAt) : new Date()).toISOString().slice(0, 10);
+    const dir = `SaveX/${plat.name}/${safeUser}/threads/${date}_${first.code}`;
+    const template = `${dir}/{code}_{index}.{ext}`;
+    const localPaths = new Map();
+    let queued = 0, duplicate = 0;
+    for (const p of finalPosts) {
+      const media = (p.media || []).map((m, index) => ({ ...m, index }));
+      if (!media.length) continue;
+      const r = await enqueue(p, media, { source: 'manual', template });
+      queued += r.queued; duplicate += r.duplicate;
+      const paths = media.map(m => {
+        const ext = extFor(settings.webpToJpg && m.kind === 'image' && /\.webp(?:$|\?)/i.test(m.url) ? 'image/jpeg' : '', m.kind, m.url);
+        const full = renderFilename(template, p, { index: m.index, kind: m.kind, nsfw: isNsfw(p, settings) }, ext);
+        return './' + encodeURIComponent(full.split('/').pop());
+      });
+      localPaths.set(p.id, paths);
+    }
+    const resumed = queued ? await resumeForManual() : false;
+    if (resumed) pump();
+    await saveText(`${dir}/thread.html`, buildThreadHtml(finalPosts, { platformName: plat.name, localPaths }), 'text/html');
+    await saveText(`${dir}/thread.md`, buildThreadMarkdown(finalPosts, { platformName: plat.name, localPaths }), 'text/markdown');
+    return { ok: true, posts: finalPosts.length, queued, duplicate, path: `${dir}/thread.html`, resumed };
   },
 
   async saveLink(msg) {
@@ -2290,7 +2385,9 @@ const handlers = {
         media = v.media;
       }
       else if (msg.kinds) media = media.filter(m => msg.kinds[m.kind] !== false);
-      const r = await enqueue(p, media, { source: 'manual', template: settings.feedTemplate });
+      const folder = String(msg.folder || '').replace(/^\/+|\/+$/g, '').replace(/\.\./g, '');
+      const template = folder ? `${folder}/{date}_{username}_{code}_{index}.{ext}` : settings.feedTemplate;
+      const r = await enqueue(p, media, { source: 'manual', template });
       queued += r.queued; duplicate += r.duplicate;
     }
     const resumed = queued ? await resumeForManual() : false;
@@ -2583,9 +2680,49 @@ const handlers = {
     if (!files.length) return { error: 'No saved files for that selection yet' };
     const posts = new Map((await db.getMany('posts', [...new Set(files.map(f => f.postId))])).filter(Boolean).map(p => [p.id, p]));
     const name = msg.username ? msg.username.toLowerCase() : 'all';
-    const html = galleryHtml(name, files.sort((a, b) => (posts.get(b.postId)?.takenAt || 0) - (posts.get(a.postId)?.takenAt || 0)), posts);
+    const html = buildGalleryHtml(name, files.sort((a, b) => (posts.get(b.postId)?.takenAt || b.savedAt || 0) - (posts.get(a.postId)?.takenAt || a.savedAt || 0)), posts);
     await saveText(`SaveX/_galleries/${name}.html`, html, 'text/html');
     return { ok: true, count: files.length, path: `SaveX/_galleries/${name}.html` };
+  },
+
+  async exportBackup() {
+    await loadIndex();
+    const files = await db.getAll('files');
+    return {
+      format: 'savex-backup',
+      version: 1,
+      exportedAt: Date.now(),
+      settings,
+      files,
+    };
+  },
+
+  async importBackup(msg) {
+    const data = msg.backup;
+    if (!data || typeof data !== 'object' || (!data.settings && !Array.isArray(data.files))) {
+      return { error: 'That file is not a valid SaveX backup' };
+    }
+    let settingsRestored = false;
+    if (data.settings && typeof data.settings === 'object') {
+      settings = await saveSettings(data.settings);
+      settingsRestored = true;
+    }
+    let hashesAdded = 0;
+    if (Array.isArray(data.files) && data.files.length) {
+      await loadIndex();
+      const fresh = [];
+      for (const f of data.files) {
+        if (!f || typeof f !== 'object') continue;
+        if (f.sha256 && index.sha.has(f.sha256)) continue;
+        const rec = { ...f, source: f.source || 'backup', savedAt: f.savedAt || Date.now() };
+        indexAdd(rec);
+        fresh.push(rec);
+      }
+      if (fresh.length) await db.putMany('files', fresh);
+      hashesAdded = fresh.length;
+    }
+    notifyUI();
+    return { ok: true, settingsRestored, hashesAdded };
   },
 
   async exportIndex() {
@@ -2607,35 +2744,3 @@ const handlers = {
     return { ok: true };
   },
 };
-
-// ---------------------------------------------------------------- offline gallery
-function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-function galleryHtml(name, files, posts) {
-  const rel = (p) => '../../' + p.split('/').map(encodeURIComponent).join('/');
-  const cards = files.map(f => {
-    const p = posts.get(f.postId) || {};
-    const media = f.kind === 'video'
-      ? `<video src="${esc(rel(f.path))}" controls preload="metadata"></video>`
-      : `<img src="${esc(rel(f.path))}" loading="lazy" alt="${esc(p.altText || '')}">`;
-    const date = p.takenAt ? new Date(p.takenAt).toLocaleDateString() : '';
-    return `<figure>${media}<figcaption><a href="${esc(p.url || '#')}" target="_blank" rel="noreferrer">@${esc(f.username)}</a><span>${esc(date)}</span><p>${esc((p.caption || '').slice(0, 220))}</p></figcaption></figure>`;
-  }).join('\n');
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>@${esc(name)} · SaveX gallery</title>
-<style>
-:root{color-scheme:dark;--bg:#000;--card:#0c0c0c;--line:#1c1c1c;--fg:#fff;--mute:#6f6f6f;--acc:#ff0000}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
-header{position:sticky;top:0;z-index:2;padding:18px 24px;background:rgba(0,0,0,.9);backdrop-filter:blur(12px);border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:center}
-h1{margin:0;font-size:18px}header span{color:var(--mute)}input{margin-left:auto;background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:10px;padding:8px 12px;min-width:220px}
-main{columns:280px;column-gap:14px;padding:18px 24px}
-figure{break-inside:avoid;margin:0 0 14px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
-img,video{display:block;width:100%;height:auto;background:#000}
-figcaption{padding:10px 12px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
-figcaption a{color:var(--acc);text-decoration:none;font-weight:600}figcaption span{color:var(--mute);font-size:12px}
-figcaption p{margin:0;width:100%;color:#c9c9d3;font-size:13px;white-space:pre-wrap}
-</style></head><body>
-<header><h1>@${esc(name)}</h1><span>${files.length} files · SaveX, made by <b style="color:#fff">XO</b></span><input id="q" placeholder="Filter captions…"></header>
-<main id="g">${cards}</main>
-<script>q.oninput=()=>{const t=q.value.toLowerCase();for(const f of g.children)f.style.display=f.textContent.toLowerCase().includes(t)?'':'none'}</script>
-</body></html>`;
-}

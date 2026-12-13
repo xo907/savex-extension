@@ -79,6 +79,8 @@ export const DEFAULTS = {
   // On-page buttons (src/content/content.js reads these straight from storage)
   saveButtons: 'always',      // Save button on each post: 'always' | 'hover' (when you point at the post) | 'off'
   archiveButton: true,        // Archive button in a creator's profile header
+  // Quick-save preset folders (keys 1-5 in the built-in Viewer triage mode)
+  quickFolders: ['SaveX/Favorites', 'SaveX/Inspo', 'SaveX/Ref', 'SaveX/Memes', 'SaveX/Archive'],
 };
 
 export async function loadSettings() {

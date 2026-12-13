@@ -109,6 +109,11 @@
       reply({ platform: PAGE?.platform, username });
       return;
     }
+    if (msg?.type === 'saveThreadHere') {
+      const rootCode = (() => { try { return PAGE?.postFromUrl?.(location) || null; } catch { return null; } })();
+      reply({ platform: PAGE?.platform, rootCode, posts: [...posts.values()] });
+      return;
+    }
     if (msg?.type === 'postStatus') applyStatuses(msg.statuses || {});
     if (msg?.type === 'postMedia') {
       for (const p of msg.posts || []) {
@@ -472,6 +477,17 @@
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const t = e.target;
     if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (e.shiftKey && ['x', 'threads', 'bluesky', 'reddit', 'mastodon'].includes(PAGE?.platform)) {
+      const rootCode = (() => { try { return PAGE.postFromUrl?.(location) || null; } catch { return null; } })();
+      if (rootCode || posts.size) {
+        e.preventDefault();
+        send({ type: 'saveThread', platform: PAGE.platform, rootCode, posts: [...posts.values()] }).then((r) => {
+          if (!r || r.error) toast(r?.error || 'No thread posts found on this page yet', 'warn');
+          else toast(`Saved thread (${r.posts} posts, ${r.queued} new files)`, 'ok');
+        });
+        return;
+      }
+    }
     if (hovered?.isConnected && hovered.matches(':hover')) {
       e.preventDefault();
       downloadCode(hovered.dataset.tsCode);
@@ -624,20 +640,34 @@
     fab = null; fabMenu = null; fabState = null;
   }
 
+  // On Reddit profiles, detect when the profile appears empty or curated/hidden so SaveX highlights
+  // its one-click hidden history browser right on the profile header.
+  function redditProfileLooksHidden() {
+    if (PAGE?.platform !== 'reddit') return false;
+    if (document.querySelector('shreddit-post, .thing[data-fullname^="t3_"]')) return false;
+    const main = document.querySelector('main, [role="main"]') || document.body;
+    const txt = (main?.textContent || '').slice(0, 4000);
+    return /hasn't posted|nothing here|curated|hidden|keeps their posts/i.test(txt) || pageReady;
+  }
+
   async function updateFab() {
     const user = profileUser();
     if (!user || hideFab || staleBar || !alive || !ui.archiveButton) { removeFab(); return; }
     const st = await send({ type: 'profileStatus', platform: PAGE.platform, username: user });
     if (!st || profileUser() !== user) return;
-    fabState = { ...st, user };
+    const hiddenProfile = redditProfileLooksHidden();
+    fabState = { ...st, user, hiddenProfile };
     ensureFab();
     const job = st.job;
     const running = job && (job.state === 'running' || job.state === 'queued');
     fab.classList.toggle('busy', !!running);
     fab.innerHTML = running
       ? `<span class="sx-fab-dot"></span><span>${job.state === 'queued' ? (st.waitingFor ? `Waiting for @${st.waitingFor}` : 'Starting…') : `Archiving · ${job.found} posts`}</span>`
-      : `${ARCHIVE_ICON}<span>${st.saved ? 'Sync' : 'Archive'} with SaveX</span>`;
+      : hiddenProfile
+        ? `${ARCHIVE_ICON}<span>Hidden history · SaveX</span>`
+        : `${ARCHIVE_ICON}<span>${st.saved ? 'Sync' : 'Archive'} with SaveX</span>`;
     fab.title = running ? (job.state === 'queued' && st.waitingFor ? `Archives run one at a time. This starts when @${st.waitingFor} finishes.` : 'Archive in progress. Click for options.')
+      : hiddenProfile ? `u/${user}'s profile appears curated or empty. Click to browse or archive hidden posts & comments.`
       : st.saved ? `Saved creator${st.lastSync ? ', last synced ' + new Date(st.lastSync).toLocaleString() : ''}. Click to save new posts.`
       : `Save @${user}'s photos and videos with SaveX`;
     dodgeFloating(); // the label changed width
@@ -647,12 +677,18 @@
     if (!fabMenu.hidden) { fabMenu.hidden = true; return; }
     const job = fabState?.job;
     const running = job && (job.state === 'running' || job.state === 'queued');
+    const isReddit = PAGE?.platform === 'reddit';
+    const redditItems = isReddit
+      ? `<button data-act="browseHidden">Browse hidden history</button><button data-act="archiveHidden">Archive hidden posts &amp; comments</button>`
+      : '';
     fabMenu.innerHTML = running
       ? (job.state === 'queued'
         ? `<div class="sx-fab-head">${fabState?.waitingFor ? `Waiting for @${fabState.waitingFor}` : 'Starting'}</div><button data-act="stop" class="danger">Cancel this archive</button>`
-        : `<button data-act="show">Show archive window</button><button data-act="stop" class="danger">Stop archiving</button>`)
-      : `<div class="sx-fab-head">${fabState?.saved ? 'Save new posts from' : 'Archive'} @${fabState?.user || ''}</div>
+        : `${!job.headless ? '<button data-act="show">Show archive window</button>' : ''}<button data-act="stop" class="danger">Stop archiving</button>`)
+      : `<div class="sx-fab-head">${fabState?.saved ? 'Save new posts from' : 'Archive'} ${isReddit ? 'u/' : '@'}${fabState?.user || ''}</div>
+         ${fabState?.hiddenProfile ? redditItems : ''}
          <button data-act="all">All media</button><button data-act="image">Photos only</button><button data-act="video">Videos only</button>
+         ${!fabState?.hiddenProfile ? redditItems : ''}
          ${job?.state === 'done' ? `<div class="sx-fab-note">Last run: ${job.found} posts, ${job.queued} new files</div>` : ''}`;
     fabMenu.hidden = false;
     // Open below the button, kept on screen.
@@ -668,6 +704,17 @@
     if (!user) return;
     if (act === 'stop') { await send({ type: 'cancelJob', jobId: fabState.job.id }); toast(`Stopped archiving @${user}`); return updateFab(); }
     if (act === 'show') { send({ type: 'focusJob', jobId: fabState.job.id }); return; }
+    if (act === 'browseHidden') {
+      await send({ type: 'openRedditBrowser', username: user });
+      toast(`Opening hidden history for u/${user} in SaveX…`, 'ok');
+      return;
+    }
+    if (act === 'archiveHidden') {
+      const r = await send({ type: 'startArchive', options: { username: user, platform: 'reddit', kinds: { image: true, video: true, gif: true }, incremental: true, save: true, includeHidden: true, exportLog: true } });
+      if (!r || r.error) return toast(r?.error || "SaveX didn't answer.", 'warn');
+      toast(`Archiving hidden posts & comments for u/${user}…`, 'ok');
+      return updateFab();
+    }
     const kinds = act === 'image' ? { image: true, video: false, gif: true } : act === 'video' ? { image: false, video: true, gif: false } : { image: true, video: true, gif: true };
     const r = await send({ type: 'startArchive', options: { username: user, platform: PAGE.platform, kinds, incremental: true, save: true } });
     if (!r || r.error) return toast(r?.error || "SaveX didn't answer. Refresh the page and try again.", 'warn');
