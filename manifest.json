@@ -5,6 +5,7 @@
   "version": "2.6.1",
   "description": "Save the photos and videos from social media posts you see, from a link or as you scroll.",
   "author": "XO",
+  "homepage_url": "https://xo.st",
   "minimum_chrome_version": "116",
   "icons": {
     "16": "icons/icon16.png",

@@ -55,6 +55,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   setupContextMenu();
   await armAlarms();
   await ready;
+  if (reason === 'install') chrome.tabs.create({ url: 'https://xo.st' }).catch(() => {});
   if (reason === 'update') chrome.storage.local.remove('downloadWarning');
 });
 
