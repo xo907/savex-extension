@@ -165,10 +165,10 @@ Encrypted files are opened in a [DDrive](https://github.com/xo907/ddrive) dashbo
 you the original. Right-click a folder and choose **Save SaveX files decrypted…** to decrypt a whole folder.
 Decryption happens in your browser: the password never leaves your computer.
 
-**Where to open them** (in Settings → Encryption) is the dashboard to use. It's **`https://dd.xo.st`** unless
+**Where to open them** (in Settings → Encryption) is the dashboard to use. It's **`https://drive.xo.st`** unless
 you change it.
 
-- **dd.xo.st** is a public DDrive node run by XO, the maker of SaveX, for SaveX users who don't run their own.
+- **drive.xo.st** is a public DDrive node run by XO, the maker of SaveX, for SaveX users who don't run their own.
   **You need an account there first:** open it and make one. An account is 24 words with no name or password,
   and it is end-to-end encrypted, so the server can't read what's in it. Write the words down: they're the
   only way back in.

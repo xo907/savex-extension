@@ -19,6 +19,7 @@ import { buildGalleryHtml } from '../src/lib/gallery.js';
 import { baseKey, encryptBlob, decryptBlob } from '../src/lib/sxe.js';
 import { PLATFORMS, parsePostLink } from '../src/platforms/registry.js';
 import { clearAllHistory } from '../src/lib/history.js';
+import { DEFAULTS, mergeDefaults } from '../src/lib/settings.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -311,4 +312,11 @@ test('clearAllHistory clears logs, posts, stats, finished jobs, leads, and probl
   assert.match(appJs, /#clearHistory.*clearAllHistory/);
   assert.match(bgJs, /async clearHistory\(/);
   assert.doesNotMatch(bgJs, /downloads\.removeFile/);
+});
+
+test('ddriveNode defaults to drive.xo.st and migrates legacy dd.xo.st', () => {
+  assert.equal(DEFAULTS.ddriveNode, 'https://drive.xo.st');
+  assert.equal(mergeDefaults({ ddriveNode: 'https://dd.xo.st' }).ddriveNode, 'https://drive.xo.st');
+  assert.equal(mergeDefaults({ ddriveNode: 'https://dd.xo.st/' }).ddriveNode, 'https://drive.xo.st');
+  assert.equal(mergeDefaults({ ddriveNode: 'https://my.selfhosted.drive' }).ddriveNode, 'https://my.selfhosted.drive');
 });

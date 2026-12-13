@@ -3,6 +3,7 @@ import { PLATFORMS, platformOf, DEFAULT_PLATFORM } from '../platforms/registry.j
 
 // Folder patterns from before SaveX; anyone still on these moves to the new layout.
 const LEGACY_TEMPLATES = ['Threads/{username}/{date}_{code}_{index}', 'Threads/Archive/{username}/{date}_{code}_{index}'];
+const LEGACY_DDRIVE_NODES = ['https://dd.xo.st', 'http://dd.xo.st', 'dd.xo.st'];
 
 export const DEFAULTS = {
   // Rules (apply to the live feed)
@@ -38,8 +39,8 @@ export const DEFAULTS = {
   // Password encryption of saved files (lib/sxe.js). 'all' = everything SaveX saves; 'folders' = only
   // files under these paths (relative to Downloads, e.g. "SaveX/Reddit/someone"), a file path also works.
   encryption: { enabled: false, scope: 'folders', folders: [] },
-  // The DDrive dashboard that opens encrypted files: dd.xo.st, or the address of your own.
-  ddriveNode: 'https://dd.xo.st',
+  // The DDrive dashboard that opens encrypted files: drive.xo.st, or the address of your own.
+  ddriveNode: 'https://drive.xo.st',
 
   // De-duplication
   dedupeAsset: true,
@@ -102,6 +103,9 @@ export function mergeDefaults(s) {
   out.hunt = { ...DEFAULTS.hunt, ...(s.hunt || {}) };
   if (LEGACY_TEMPLATES.includes(out.feedTemplate)) out.feedTemplate = DEFAULTS.feedTemplate;
   if (LEGACY_TEMPLATES.includes(out.archiveTemplate)) out.archiveTemplate = DEFAULTS.archiveTemplate;
+  if (LEGACY_DDRIVE_NODES.includes(String(out.ddriveNode || '').trim().replace(/\/+$/, '').toLowerCase())) {
+    out.ddriveNode = DEFAULTS.ddriveNode;
+  }
   out.savedCreators = (out.savedCreators || []).map(c => ({ platform: DEFAULT_PLATFORM, ...c }));
   out.hunt.sources = { ...DEFAULTS.hunt.sources, ...(s.hunt?.sources || {}) };
   // Hunt used to visit one site (hunt.platform): keep hunting that one.
