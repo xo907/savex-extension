@@ -1,0 +1,218 @@
+/* SaveX on supported sites: black, white, one red. */
+.ts-btn {
+  position: absolute;
+  top: 10px;
+  right: 52px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 8px;
+  border: 1px solid #2c2c2c;
+  border-radius: 8px;
+  background: #000;
+  color: #fff;
+  font: 600 12px/1 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, sans-serif;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+}
+.ts-btn svg { width: 15px; height: 15px; }.ts-btn span { white-space: nowrap; }
+[data-ts-code]:hover > .ts-btn,
+.ts-btn[data-state="queued"],
+.ts-btn[data-state="error"],
+.ts-btn[data-state="done"] { opacity: 1; }
+.sx-always .ts-btn { opacity: 1; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35); }
+.sx-always .ts-btn[data-state="idle"] { border-color: #ff0000; }
+.ts-btn:hover { background: #ff0000; border-color: #ff0000; }
+.ts-btn[data-state="done"] { padding: 0 6px; opacity: 0.9; }
+.ts-btn[data-state="done"] span { display: none; }
+[data-ts-code]:hover > .ts-btn[data-state="done"] { padding: 0 10px 0 8px; }
+[data-ts-code]:hover > .ts-btn[data-state="done"] span { display: inline; }
+.ts-btn[data-state="error"] { border-color: #ff0000; color: #ff0000; }
+.ts-btn[data-state="error"]:hover { color: #fff; }
+.ts-sensitive > .ts-btn::after {
+  content: "18+";
+  margin-left: 2px;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: #ff0000;
+  color: #fff;
+  font-size: 10px;
+}
+/* Small tiles (profile grids): a round icon in the tile's corner */
+.ts-btn.ts-compact {
+  top: 8px;
+  right: 8px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+}
+.ts-btn.ts-compact span,
+[data-ts-code]:hover > .ts-btn.ts-compact[data-state="done"] span,
+.ts-sensitive > .ts-btn.ts-compact::after { display: none; }
+[data-ts-code]:hover > .ts-btn.ts-compact[data-state="done"] { padding: 0; }
+.ts-btn:focus-visible,
+.ts-inrow:focus-visible,
+.sx-rail:focus-visible,
+.sx-pbtn:focus-visible { outline: 2px solid #ff0000; outline-offset: 2px; opacity: 1; }
+@keyframes ts-rot { to { transform: rotate(360deg); } }
+.ts-spin { animation: ts-rot 0.8s linear infinite; }
+
+.ts-toasts {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 2147483646;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.ts-toast {
+  padding: 9px 14px;
+  border-radius: 8px;
+  background: #fff;
+  color: #000;
+  font: 600 12.5px/1.35 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  animation: ts-in 0.15s ease;
+  transition: opacity 0.3s ease;
+}
+.ts-toast.ts-warn { box-shadow: inset 3px 0 0 #ff0000, 0 8px 24px rgba(0, 0, 0, 0.35); }
+.ts-toast.ts-out { opacity: 0; }
+@keyframes ts-in { from { opacity: 0; } }
+
+.ts-hud,
+.ts-stale {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 14px;
+  border: 1px solid #2c2c2c;
+  border-radius: 10px;
+  background: #000;
+  color: #fff;
+  font: 600 12.5px/1.3 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+.ts-hud { top: 16px; }
+.ts-stale { bottom: 24px; box-shadow: inset 3px 0 0 #ff0000, 0 10px 30px rgba(0, 0, 0, 0.4); }
+.ts-stale b { font-weight: 700; }
+.ts-hud button,
+.ts-stale button {
+  border: 0;
+  border-radius: 7px;
+  padding: 7px 12px;
+  background: #ff0000;
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+.ts-hud button { background: #1c1c1c; }
+.ts-hud button:hover,
+.ts-stale button:hover { background: #ff3b3b; }
+.ts-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ff0000;
+  animation: ts-pulse 1.2s ease-in-out infinite;
+}
+@keyframes ts-pulse { 50% { opacity: 0.25; } }
+
+/* Archive button on profile pages: under the name in the profile header */
+.sx-pbtn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  height: 32px;
+  margin: 10px 0 2px;
+  padding: 0 14px 0 12px;
+  border: 1px solid #ff0000;
+  border-radius: 999px;
+  background: #000;
+  color: #fff;
+  font: 600 13px/1 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, sans-serif;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.sx-pbtn svg { color: #ff0000; flex: none; }
+.sx-pbtn:hover { background: #ff0000; }
+.sx-pbtn:hover svg { color: #fff; }
+.sx-pbtn.busy:hover .sx-fab-dot { background: #fff; }
+/* Fallback when the header spot can't be found: bottom-right, since every site keeps its own
+   buttons (menus, notifications, account) in a bar along the top. */
+.sx-pbtn.floating {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 2147483645;
+  margin: 0;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+/* A post page's Save button sits there too; if both show, the Archive button moves above it. */
+.sx-pbtn.floating:not(.sx-postpill):has(~ .sx-postpill),
+.sx-postpill ~ .sx-pbtn.floating:not(.sx-postpill) { bottom: 72px; }
+.sx-fab-dot { width: 7px; height: 7px; border-radius: 50%; background: #ff0000; animation: ts-pulse 1.2s ease-in-out infinite; }
+.sx-fab-menu {
+  position: fixed;
+  z-index: 2147483646;
+  min-width: 210px;
+  padding: 4px;
+  border: 1px solid #2c2c2c;
+  border-radius: 12px;
+  background: #0f0f0f;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+.sx-fab-menu[hidden] { display: none; }
+.sx-fab-head { padding: 8px 10px 6px; color: #6f6f6f; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+.sx-fab-note { padding: 6px 10px 8px; color: #6f6f6f; font-size: 11.5px; font-weight: 500; border-top: 1px solid #1c1c1c; margin-top: 4px; }
+.sx-fab-menu button {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #e6e6e6;
+  font: 600 13px/1.3 "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.sx-fab-menu button:hover { background: #1c1c1c; color: #fff; }
+.sx-fab-menu button.danger:hover { color: #ff0000; }
+
+/* Round Save button at the top of a reels viewer's Like / Comment / Share column */
+.sx-rail {
+  position: fixed;
+  z-index: 2147483640;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1.5px solid #ff0000;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+.sx-rail svg { width: 20px; height: 20px; }
+.sx-rail:hover { background: #ff0000; transform: scale(1.06); }
+.sx-rail[data-state="done"] { border-color: #2c2c2c; }
+.sx-rail[data-state="error"] { color: #ff0000; }
+.sx-rail[data-state="error"]:hover { color: #fff; }

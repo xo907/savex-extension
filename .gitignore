@@ -1,0 +1,7 @@
+# Build / packaged archive
+SaveX.zip
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini

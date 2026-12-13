@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SaveX</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <img src="../../icons/icon48.png" alt="" width="22" height="22">
+      <strong>SaveX</strong>
+    </div>
+    <button class="status" id="status" type="button"><i></i><span id="brandSub">Starting…</span></button>
+    <button class="icon-btn" id="openSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  </header>
+
+  <!-- Shown instead of everything else until a key is active (lib/license.js). -->
+  <section class="lock" id="lock" hidden>
+    <img src="../../icons/icon128.png" alt="" width="56" height="56">
+    <h2>Welcome to SaveX</h2>
+    <p class="muted">Paste your key to start. Don't have one yet? Get it on the website.</p>
+    <input class="field" id="lockKey" placeholder="SAVEX-XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" autocomplete="off">
+    <button class="btn primary wide" id="lockGo" type="button">Activate</button>
+    <a class="link center" id="lockGet" href="#" target="_blank" rel="noopener">Get a key</a>
+    <p class="lock-error" id="lockError" hidden></p>
+  </section>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="library" class="active">Library</button>
+    <button role="tab" data-tab="archive">Creators</button>
+    <button role="tab" data-tab="rules">Auto</button>
+  </nav>
+
+  <main>
+    <!-- Problems: only one of these shows at a time, each with its fix -->
+    <div class="banner" id="restartBanner" hidden>
+      <div><strong id="restartTitle">SaveX needs a restart</strong><span id="restartText">Part of it is still running an older version.</span></div>
+      <button class="btn sm primary" id="restartNow">Restart</button>
+    </div>
+    <div class="banner" id="stuckBanner" hidden>
+      <div><strong>Downloads aren't moving</strong><span>Nothing has happened for a minute.</span></div>
+      <button class="btn sm primary" id="stuckFix">Fix it</button>
+    </div>
+    <div class="banner" id="pausedBanner" hidden>
+      <div><strong>Downloads are paused</strong><span id="pausedText">Nothing will download until you resume.</span></div>
+      <button class="btn sm primary" id="pausedResume">Resume</button>
+    </div>
+    <div class="banner" id="dlWarn" hidden>
+      <div><strong id="dlWarnTitle">Your browser is holding downloads</strong><span id="dlWarnText">A file has waited a long time for a Save dialog. If your browser asks where to save each file, turn that off, then retry.</span></div>
+      <button class="btn sm primary" id="dlWarnFix">Fix it</button>
+      <button class="icon-btn" id="dlWarnHide" title="Dismiss"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+
+    <!-- ============================ LIBRARY ============================ -->
+    <section data-view="library" class="view active">
+      <form class="paste" id="linkForm" autocomplete="off">
+        <svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>
+        <input id="linkIn" placeholder="Paste a link to a post or any page" spellcheck="false" aria-label="Link to a post or a page">
+        <button class="btn primary" id="linkGo" type="submit">Save</button>
+      </form>
+      <button class="find-page" id="findPage" type="button">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></svg>
+        <span><b>Find photos and videos on this page</b><small>Any site: news, blogs, shops, galleries</small></span>
+      </button>
+
+      <div class="lib-bar">
+        <div class="seg" id="filters" role="tablist" aria-label="Show">
+          <button data-v="all" class="on">All</button><button data-v="photos">Photos</button><button data-v="videos">Videos</button><button data-v="new">Not saved</button>
+        </div>
+        <button class="icon-btn" id="searchToggle" title="Search" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      </div>
+      <div class="search" id="searchBox" hidden>
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="Search captions or creators">
+      </div>
+      <div class="lib-meta">
+        <span id="libCount"></span>
+        <button class="link" id="selectAll">Select all</button>
+      </div>
+
+      <div class="grid" id="grid"></div>
+
+      <div class="empty" id="libEmpty" hidden>
+        <h3>Save anything you scroll past</h3>
+        <ol class="howto">
+          <li><b>Open a site</b><span>Threads, Instagram, Facebook, X, Reddit or TikTok.</span></li>
+          <li><b>Press Save on a post</b><span>Or hover a post and press <span class="kbd">D</span>.</span></li>
+          <li><b>Find it here</b><span>Files go to your Downloads folder, in <code>SaveX</code>.</span></li>
+        </ol>
+      </div>
+
+      <div class="selbar" id="selbar" hidden>
+        <span id="selCount">0 selected</span>
+        <button class="link" id="selClear">Clear</button>
+        <button class="btn primary" id="selDownload">Download</button>
+      </div>
+      <div class="menu" id="cardMenu" hidden></div>
+    </section>
+
+    <!-- ============================ CREATORS ============================ -->
+    <section data-view="archive" class="view">
+      <div class="card">
+        <h2>Save a whole profile</h2>
+        <p class="muted">Every photo and video they've posted. Files you already have are skipped.</p>
+        <div class="field-row">
+          <select id="arPlatform" aria-label="Site"></select>
+          <div class="input-at"><span>@</span><input id="arUser" placeholder="username or profile link" autocomplete="off"></div>
+        </div>
+        <button class="btn primary wide" id="arStart">Save everything</button>
+        <p class="error" id="arError" hidden></p>
+        <details class="more">
+          <summary>Options</summary>
+          <div class="more-body">
+            <div class="chips" id="arKinds">
+              <label class="tog"><input type="checkbox" data-k="image" checked><span>Photos</span></label>
+              <label class="tog"><input type="checkbox" data-k="video" checked><span>Videos</span></label>
+              <label class="tog"><input type="checkbox" data-k="gif" checked><span>GIFs</span></label>
+            </div>
+            <div class="seg" id="arNsfw">
+              <button data-v="any" class="on">All</button><button data-v="only">NSFW only</button><button data-v="exclude">No NSFW</button>
+            </div>
+            <div class="rows">
+              <label class="set"><span class="txt"><b>Only new posts</b><small>Stop at posts you already have</small></span><input type="checkbox" class="switch" id="arIncremental" checked></label>
+              <label class="set"><span class="txt"><b>Include replies</b></span><input type="checkbox" class="switch" id="arReplies"></label>
+              <label class="set"><span class="txt"><b>Keep in My creators</b><small>To check for new posts later</small></span><input type="checkbox" class="switch" id="arSave" checked></label>
+              <label class="set"><span class="txt"><b>Stop after</b><small>Posts, empty = all</small></span><input type="number" class="num" id="arMax" min="0" placeholder="All"></label>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <section class="group" id="jobsGroup" hidden>
+        <h3>In progress <button class="link" id="jobsClear">Clear finished</button></h3>
+        <div id="jobs" class="list"></div>
+      </section>
+
+      <section class="group">
+        <h3>My creators <button class="link" id="syncAll">Check all for new posts</button></h3>
+        <div id="creators" class="list"></div>
+        <details class="more">
+          <summary>Check automatically</summary>
+          <div class="more-body rows">
+            <label class="set"><span class="txt"><b>Check for new posts</b><small>On a schedule, in the background</small></span><input type="checkbox" class="switch" data-s="sync.enabled"></label>
+            <label class="set"><span class="txt"><b>Every</b><small>Hours</small></span><input type="number" class="num" min="1" max="168" data-s="sync.intervalHours"></label>
+          </div>
+        </details>
+      </section>
+    </section>
+
+    <!-- ============================ AUTO (rules + hunt) ============================ -->
+    <section data-view="rules" class="view">
+      <div class="card">
+        <div class="hero-row">
+          <span class="hero-text"><h2>Save as I scroll</h2><span class="muted">Posts you scroll past are saved automatically.</span></span>
+          <input type="checkbox" class="switch lg" data-s="autoDownload" aria-label="Save as I scroll">
+        </div>
+        <div class="divider"></div>
+        <span class="label">What to save</span>
+        <div class="chips">
+          <label class="tog"><input type="checkbox" data-s="kinds.image"><span>Photos</span></label>
+          <label class="tog"><input type="checkbox" data-s="kinds.video"><span>Videos</span></label>
+          <label class="tog"><input type="checkbox" data-s="kinds.gif"><span>GIFs</span></label>
+        </div>
+        <div class="seg" data-s="nsfwMode">
+          <button data-v="any">Everything</button><button data-v="only">NSFW only</button><button data-v="exclude">No NSFW</button>
+        </div>
+        <p class="rule-test" id="ruleTest"></p>
+        <button class="link" id="dlMatching">Save matching posts from my Library now</button>
+
+        <details class="more">
+          <summary>More filters</summary>
+          <div class="more-body">
+            <div class="rows">
+              <label class="set"><span class="txt"><b>Skip text-only posts</b></span><input type="checkbox" class="switch" data-s="skipTextOnly"></label>
+              <label class="set"><span class="txt"><b>Skip replies</b></span><input type="checkbox" class="switch" data-s="skipReplies"></label>
+            </div>
+            <span class="label">Creators</span>
+            <div class="seg" data-s="userMode">
+              <button data-v="all">Everyone</button><button data-v="allow">Only these</button>
+            </div>
+            <div class="rows">
+              <div class="set col"><span class="txt"><b>Only these creators</b></span><div class="tags" data-s="allowUsers" data-ph="Add @creator"></div></div>
+              <div class="set col"><span class="txt"><b>Never these creators</b></span><div class="tags" data-s="blockUsers" data-ph="Add @creator"></div></div>
+            </div>
+            <span class="label">Captions</span>
+            <div class="rows">
+              <div class="set col"><span class="txt"><b>Must contain</b><small>Any of these</small></span><div class="tags" data-s="includeKeywords" data-ph="Add keyword or #tag"></div></div>
+              <div class="set col"><span class="txt"><b>Must not contain</b></span><div class="tags" data-s="excludeKeywords" data-ph="Add keyword or #tag"></div></div>
+            </div>
+            <span class="label">Quality</span>
+            <div class="rows">
+              <label class="set"><span class="txt"><b>Minimum likes</b></span><input type="number" class="num" min="0" data-s="minLikes"></label>
+              <label class="set"><span class="txt"><b>Newer than</b><small>Days, 0 = any age</small></span><input type="number" class="num" min="0" data-s="maxAgeDays"></label>
+              <label class="set"><span class="txt"><b>Minimum image size</b><small>Pixels, 0 = any</small></span><input type="number" class="num" min="0" step="100" data-s="minSidePx"></label>
+            </div>
+            <span class="label">NSFW detection</span>
+            <div class="rows">
+              <label class="set"><span class="txt"><b>Image check</b><small>On-device. Images never leave your computer.</small></span><input type="checkbox" class="switch" data-s="ai.enabled"></label>
+              <div class="set col"><span class="txt"><b>Sensitivity</b><small id="aiThrOut"></small></span><input type="range" min="0.3" max="0.95" step="0.05" data-s="ai.threshold"></div>
+              <label class="set"><span class="txt"><b>Count suggestive photos</b><small>Lingerie, swimwear, poses</small></span><input type="checkbox" class="switch" data-s="ai.countSexy"></label>
+              <label class="set"><span class="txt"><b>Count spoiler media</b></span><input type="checkbox" class="switch" data-s="spoilerIsNsfw"></label>
+              <div class="set"><span class="txt"><small id="aiStatus">Checking model…</small></span><button class="link" id="aiScan" hidden>Scan library</button></div>
+              <div class="set col"><span class="txt"><b>NSFW creators</b><small>Everything they post counts</small></span><div class="tags" data-s="nsfwUsers" data-ph="Add @creator"></div></div>
+              <div class="set col"><span class="txt"><b>NSFW keywords</b></span><div class="tags" data-s="nsfwKeywords" data-ph="Add keyword"></div></div>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="hero-row">
+          <span class="radar" id="radar"></span>
+          <span class="hero-text"><h2 id="huntTitle">Find new posts</h2><span class="muted" id="huntSub">SaveX searches the sites for you and saves what matches.</span></span>
+          <input type="checkbox" class="switch lg" data-s="hunt.enabled" aria-label="Find new posts">
+        </div>
+        <div class="steps" id="huntSteps"></div>
+        <div class="stats" id="huntStats"></div>
+        <div class="divider"></div>
+        <span class="label">Sites</span>
+        <div class="chips" id="huntPlatforms" role="group" aria-label="Sites to search"></div>
+        <span class="label">Search for</span>
+        <div class="tags" data-s="hunt.queries" data-ph="Add a keyword or #tag"></div>
+        <div class="row-actions">
+          <button class="btn sm" id="huntNow">Search now</button>
+          <button class="link" id="huntRules" hidden><span id="huntRuleSummary"></span></button>
+        </div>
+
+        <details class="more">
+          <summary>More options</summary>
+          <div class="more-body">
+            <span class="label">Where to look</span>
+            <div class="rows">
+              <label class="set"><span class="txt"><b>Home feed</b></span><input type="checkbox" class="switch" data-s="hunt.sources.feed"></label>
+              <label class="set"><span class="txt"><b>Searches</b></span><input type="checkbox" class="switch" data-s="hunt.sources.searches"></label>
+              <label class="set"><span class="txt"><b>Newest results first</b><small>Threads, X and Reddit</small></span><input type="checkbox" class="switch" data-s="hunt.recent"></label>
+              <label class="set"><span class="txt"><b>Pages</b><small>Feeds, tag pages, subreddits</small></span><input type="checkbox" class="switch" data-s="hunt.sources.links"></label>
+              <div class="set col"><div class="tags" data-s="hunt.links" data-ph="Paste a page link"></div></div>
+              <label class="set"><span class="txt"><b>Creators it discovers</b><small>Profiles that keep matching</small></span><input type="checkbox" class="switch" data-s="hunt.sources.leads"></label>
+            </div>
+            <span class="label">Pace</span>
+            <div class="rows">
+              <label class="set"><span class="txt"><b>Scroll depth</b><small>Screens per page</small></span><input type="number" class="num" min="1" max="200" data-s="hunt.depth"></label>
+              <label class="set"><span class="txt"><b>Rest between rounds</b><small>Minutes</small></span><input type="number" class="num" min="1" max="720" data-s="hunt.restMin"></label>
+              <label class="set"><span class="txt"><b>Searches per round</b></span><input type="number" class="num" min="1" max="20" data-s="hunt.queriesPerRound"></label>
+              <label class="set"><span class="txt"><b>Daily limit</b><small>Hours, 0 = none</small></span><input type="number" class="num" min="0" max="24" step="0.5" data-s="hunt.maxHoursPerDay"></label>
+              <label class="set"><span class="txt"><b>Save what it finds</b><small>Even when "Save as I scroll" is off</small></span><input type="checkbox" class="switch" data-s="hunt.autoSave"></label>
+              <label class="set"><span class="txt"><b>Use a pinned tab</b><small>Instead of a small window</small></span><input type="checkbox" class="switch" data-s="hunt.inTab"></label>
+              <label class="set"><span class="txt"><b>Suggest a creator after</b><small>Matching posts</small></span><input type="number" class="num" min="1" max="50" data-s="hunt.leadMinHits"></label>
+              <label class="set"><span class="txt"><b>Posts to check</b><small>On each suggested profile</small></span><input type="number" class="num" min="5" max="300" data-s="hunt.leadScan"></label>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <section class="group" id="leadsGroup" hidden>
+        <h3>Suggested creators <button class="link" id="leadsHelp">What's this?</button></h3>
+        <p class="hint" id="leadsHint" hidden>Creators whose posts keep matching while SaveX searches. Save one to check it regularly, or ✕ to stop suggesting it.</p>
+        <div id="leads" class="list"></div>
+      </section>
+    </section>
+
+    <!-- ============================ DOWNLOADS (from the status chip) ============================ -->
+    <section data-view="page" class="view">
+      <div class="page-head"><button class="back" data-back>Back</button><h2>This page</h2><button class="link" id="pgRefresh" type="button">Look again</button></div>
+      <button class="btn sm pg-deep" id="pgDeep" type="button">Look through the whole page</button>
+      <div class="pg-where" id="pgWhere"></div>
+      <p class="pg-note" id="pgNote" hidden></p>
+      <div class="lib-bar">
+        <div class="seg" id="pgFilters">
+          <button data-v="all" class="on">All</button><button data-v="image">Photos</button><button data-v="video">Videos</button><button data-v="audio">Sound</button>
+        </div>
+      </div>
+      <div class="lib-meta">
+        <label class="pg-small"><input type="checkbox" id="pgSmall"> Small pictures too</label>
+        <button class="link" id="pgAll" type="button">Select all</button>
+      </div>
+      <div class="pg-grid" id="pgGrid"></div>
+      <div class="empty" id="pgEmpty" hidden><h3 id="pgEmptyTitle">Nothing found yet</h3><p class="muted" id="pgEmptyText"></p></div>
+      <div class="selbar" id="pgBar" hidden>
+        <span id="pgCount">0 selected</span>
+        <button class="link" id="pgClear" type="button">Clear</button>
+        <button class="btn primary" id="pgSave" type="button">Save</button>
+      </div>
+    </section>
+
+    <section data-view="activity" class="view">
+      <div class="page-head"><button class="back" data-back>Back</button><h2>Downloads</h2></div>
+      <div class="stats" id="stats"></div>
+      <div class="row-actions toolbar">
+        <button class="btn sm" id="qPause">Pause</button>
+        <button class="btn sm" id="qRetry">Retry failed</button>
+        <button class="btn sm" id="qCancelFailed" hidden>Cancel failed</button>
+        <button class="btn sm" id="qFolder">Open folder</button>
+      </div>
+      <div id="queue" class="list"></div>
+      <details class="more">
+        <summary>More</summary>
+        <div class="more-body">
+          <div class="row-actions">
+            <button class="btn sm" id="qDiag">Check for problems</button>
+            <button class="btn sm" id="qClear">Clear finished</button>
+            <button class="btn sm danger" id="qCancel">Cancel waiting</button>
+          </div>
+          <div class="panel" id="diag" hidden>
+            <div class="checks" id="diagChecks"></div>
+            <span class="muted" id="diagNote"></span>
+            <details><summary>Technical report</summary><pre id="diagOut"></pre><button class="link" id="diagCopy">Copy report</button></details>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <!-- ============================ SETTINGS (gear) ============================ -->
+    <section data-view="settings" class="view">
+      <div class="page-head"><button class="back" data-back>Back</button><h2>Settings</h2></div>
+
+      <div class="card">
+        <div class="rows">
+          <label class="set"><span class="txt"><b>Blur NSFW in the Library</b><small>Hover to reveal</small></span><input type="checkbox" class="switch" data-s="blurNsfw"></label>
+          <label class="set"><span class="txt"><b>Notifications</b></span><input type="checkbox" class="switch" data-s="notifications"></label>
+          <div class="set col"><span class="txt"><b>Save buttons on posts</b><small>Hover a post and press D to save it either way</small></span>
+            <div class="seg" data-s="saveButtons"><button data-v="always">Always</button><button data-v="hover">On hover</button><button data-v="off">Off</button></div></div>
+          <label class="set"><span class="txt"><b>Archive button on profiles</b><small>Under the creator's name</small></span><input type="checkbox" class="switch" data-s="archiveButton"></label>
+          <label class="set"><span class="txt"><b>Never save the same photo twice</b><small>Even when it's reposted or resized</small></span><input type="checkbox" class="switch" data-s="dedupePerceptual"></label>
+          <div class="set"><span class="txt"><b>Downloads folder</b><small>Downloads/SaveX</small></span><button class="btn sm" id="setFolder">Open</button></div>
+          <label class="set"><span class="txt"><b>Any site</b><small id="anySiteNote">Let SaveX look at every site you visit, so it can find videos as they start playing and save without asking each time</small></span><input type="checkbox" class="switch" id="anySite"></label>
+          <div class="set"><span class="txt"><b>Something not working?</b></span><button class="btn sm" id="setCheck">Check for problems</button></div>
+        </div>
+      </div>
+
+      <details class="more">
+        <summary>File names</summary>
+        <div class="more-body rows">
+          <div class="set col"><span class="txt"><b>Posts</b></span><input class="field mono" data-s="feedTemplate" spellcheck="false"></div>
+          <div class="set col"><span class="txt"><b>Whole profiles</b></span><input class="field mono" data-s="archiveTemplate" spellcheck="false"></div>
+          <div class="set col"><span class="txt"><small>Example: <span class="preview" id="namePreview"></span></small><small>Tokens: {platform} {username} {date} {time} {year} {month} {code} {id} {index} {type} {nsfw} {caption}</small></span></div>
+          <label class="set"><span class="txt"><b>Convert WebP to JPG</b></span><input type="checkbox" class="switch" data-s="webpToJpg"></label>
+          <label class="set"><span class="txt"><b>Save post info</b><small>A .json with caption, stats and link</small></span><input type="checkbox" class="switch" data-s="sidecarJson"></label>
+        </div>
+      </details>
+
+      <details class="more" id="encSection">
+        <summary>Encryption</summary>
+        <div class="more-body rows">
+          <div class="set col"><span class="txt"><small>Files are locked with a password before they're written to disk. To anyone else, and to apps on your computer, they're unreadable <code>.sxe</code> files. You open them in a DDrive dashboard in your browser (see <b>Where to open them</b> below). File and folder names stay readable.</small></span></div>
+          <div class="set"><span class="txt"><b>Password</b><small id="encKeyNote">Checking…</small></span><span class="row-actions"><button class="btn sm" id="encSetPw" type="button">Set…</button><button class="link danger" id="encForget" type="button" hidden>Forget</button></span></div>
+          <div class="set col" id="encPwForm" hidden>
+            <input class="field" type="password" id="encPw1" placeholder="Password (at least 8 characters)" autocomplete="new-password">
+            <input class="field" type="password" id="encPw2" placeholder="The same password again" autocomplete="new-password">
+            <span class="txt"><small>SaveX never stores the password, and nobody can recover it. If you forget it, the files you encrypted with it can't be opened. Write it down somewhere safe.</small></span>
+            <div class="field-row"><button class="btn" id="encPwSave" type="button">Save password</button><button class="link" id="encPwCancel" type="button">Cancel</button></div>
+          </div>
+          <label class="set"><span class="txt"><b>Encrypt new downloads</b><small>As SaveX saves them</small></span><input type="checkbox" class="switch" data-s="encryption.enabled"></label>
+          <div class="set col"><span class="txt"><b>Which files</b></span>
+            <div class="seg" data-s="encryption.scope"><button data-v="all">Everything SaveX saves</button><button data-v="folders">Only these folders</button></div>
+            <div class="tags" data-s="encryption.folders" data-ph="Add a folder, e.g. SaveX/Reddit/someone"></div>
+            <span class="txt"><small>A path inside your Downloads folder. A folder includes everything under it. A file path also works.</small></span></div>
+          <div class="set"><span class="txt"><b>Encrypt files already on my computer</b><small id="encDiskStatus">Pick a folder, then choose what to encrypt</small></span><button class="btn sm" id="encDiskBtn" type="button">Choose…</button></div>
+          <div class="set col" id="encDisk" hidden></div>
+          <div class="set col"><span class="txt"><b>Where to open them</b><small>The DDrive dashboard that decrypts your files</small></span>
+            <div class="field-row"><input class="field mono" data-s="ddriveNode" spellcheck="false" placeholder="https://dd.xo.st"><button class="btn" id="encOpenNode" type="button">Open</button></div>
+            <span class="txt"><small><b>dd.xo.st</b> is a public DDrive node run by XO, the maker of SaveX, for people who don't run their own. To use it:</small>
+              <small>1. Open it and <b>make an account</b>. Your account is a set of 24 words. Write them down: they're your only way back in.</small>
+              <small>2. Upload your <code>.sxe</code> files, or open one straight from your computer with <b>Open an encrypted file</b> (nothing is uploaded that way).</small>
+              <small>3. Click an encrypted file and type your SaveX password. Files are decrypted in your browser. Your password never leaves your computer, and dd.xo.st can't read your files.</small>
+              <small>If you run DDrive yourself, put your own dashboard's address here instead.</small></span></div>
+        </div>
+      </details>
+
+      <details class="more">
+        <summary>Duplicates</summary>
+        <div class="more-body rows">
+          <label class="set"><span class="txt"><b>Same file on the site</b><small>Skipped before downloading</small></span><input type="checkbox" class="switch" data-s="dedupeAsset"></label>
+          <label class="set"><span class="txt"><b>Identical file</b></span><input type="checkbox" class="switch" data-s="dedupeSha"></label>
+          <div class="set col"><span class="txt"><b>How similar counts as the same</b><small id="thrOut"></small></span><input type="range" min="0" max="14" data-s="perceptualThreshold"></div>
+          <div class="set"><span class="txt"><b>Skip photos I already have</b><small id="seedStatus">Pick a folder on your computer</small></span><button class="btn sm" id="seedBtn">Choose…</button></div>
+          <div class="set"><span class="txt"><b>Remembered files</b></span><span class="row-actions"><button class="link" id="exportIndex">Export</button><button class="link danger" id="resetIndex">Forget all</button></span></div>
+        </div>
+      </details>
+
+      <details class="more">
+        <summary>Advanced</summary>
+        <div class="more-body rows">
+          <label class="set"><span class="txt"><b>Keep the browser's download list clean</b><small>Files stay in your Downloads folder</small></span><input type="checkbox" class="switch" data-s="cleanDownloadList"></label>
+          <label class="set"><span class="txt"><b>Downloads at once</b></span><input type="number" class="num" min="1" max="6" data-s="concurrency"></label>
+          <label class="set"><span class="txt"><b>Save profiles in a visible tab</b><small>Instead of a small window</small></span><input type="checkbox" class="switch" data-s="archiveForeground"></label>
+          <label class="set"><span class="txt"><b>Close that window when done</b></span><input type="checkbox" class="switch" data-s="closeArchiveTab"></label>
+          <div class="set col"><span class="txt"><b>Offline gallery</b><small>An HTML page to browse saved files offline</small></span>
+            <div class="field-row"><div class="input-at"><span>@</span><input id="galUser" placeholder="creator, or empty for all"></div><button class="btn" id="galBuild">Build</button></div></div>
+          <div class="set"><span class="txt"><b>Settings file</b></span><span class="row-actions"><button class="link" id="exportSettings">Export</button><button class="link" id="importSettings">Import</button></span></div>
+          <div class="set"><span class="txt"><b>Clear the Library</b><small>Your files stay</small></span><button class="link danger" id="clearLibrary">Clear</button></div>
+          <div class="set"><span class="txt"><b>Open in a full tab</b></span><button class="link" id="openTab">Open</button></div>
+        </div>
+        <input type="file" id="importFile" accept="application/json" hidden>
+      </details>
+
+      <details class="more">
+        <summary>Your key</summary>
+        <div class="more-body rows">
+          <div class="set col"><span class="txt"><b id="keyLine">…</b><small id="keyNote"></small></span></div>
+          <div class="set"><span class="txt"><small>Moving to another computer? Remove the key here first.</small></span><button class="btn sm" id="keyRemove" type="button">Remove key</button></div>
+        </div>
+      </details>
+
+      <div class="credit"><img src="../../icons/xo.png" alt="XO logo" width="18" height="18"><span>Made by <b>XO</b></span></div>
+      <p class="foot">SaveX only reads what these sites already show you. It never posts, likes or follows.</p>
+    </section>
+  </main>
+
+  <div class="viewer" id="viewer" hidden role="dialog" aria-label="Viewer">
+    <div class="vw-top">
+      <div class="vw-title"><b id="vwTitle"></b><small id="vwSub"></small></div>
+      <button class="vw-btn" id="vwPip" title="Picture in picture: a bigger, floating player" hidden><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1" fill="currentColor"/></svg></button>
+      <button class="vw-btn" id="vwTab" title="Open in a tab" hidden><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+      <button class="vw-btn" id="vwClose" title="Close (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <div class="vw-stage" id="vwStage"></div>
+    <button class="vw-nav prev" id="vwPrev" title="Previous (←)"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+    <button class="vw-nav next" id="vwNext" title="Next (→)"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    <div class="vw-bar" id="vwBar" hidden>
+      <button class="btn" id="vwPick" type="button"></button>
+      <button class="btn primary" id="vwSave" type="button">Save this</button>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
