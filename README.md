@@ -7,8 +7,7 @@ A rule-based media downloader and archiver, built as a Chrome extension (Manifes
 1. Open `chrome://extensions` and turn on **Developer mode**.
 2. Click **Load unpacked** and pick this folder.
 3. Pin the extension and click it (or press `Alt+Shift+T`) to open the side panel. It has three tabs: **Library** (what you've seen and saved, plus a box to paste a post link), **Creators** (save a whole profile) and **Auto** (save as you scroll, and find new posts). Settings sit behind the gear; the status chip at the top opens Downloads.
-4. **Enter your key.** SaveX needs one to work: on first install it opens the website, where you get a key. Paste it into the side panel and press **Activate**. (Setting up the key server and the website: [license-server/README.md](license-server/README.md).)
-5. Open any supported site and scroll. Posts show up in the Library as you go.
+4. Open any supported site and scroll. Posts show up in the Library as you go.
 
 ## How it works
 

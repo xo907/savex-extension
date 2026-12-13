@@ -14,7 +14,6 @@
   let pending = new Map();     // code -> post not yet sent to SaveX
   let flushTimer = null;
   let alive = true;
-  let locked = true; // until the extension says a key is active: no Save buttons, nothing sent
 
   // Settings → On-page buttons. saveButtons: 'always' | 'hover' | 'off' (the D hotkey works either
   // way); archiveButton: the profile header's Archive button.
@@ -90,7 +89,7 @@
 
   async function flush() {
     flushTimer = null;
-    if (!pending.size || locked) return;
+    if (!pending.size) return;
     const batch = [...pending.values()]; pending = new Map();
     const res = await send({ type: 'posts', posts: batch, page: location.pathname });
     if (res?.statuses) applyStatuses(res.statuses);
@@ -103,12 +102,6 @@
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.type === 'license') {
-      const was = locked;
-      locked = !msg.licensed;
-      if (locked) { removeSaveButtons(); removeFab(); }
-      else if (was) { scheduleDecorate(); flush(); }
-    }
     if (msg?.type === 'postStatus') applyStatuses(msg.statuses || {});
     if (msg?.type === 'toast') toast(msg.text, msg.tone);
   });
@@ -129,7 +122,7 @@
   }
 
   function decorate() {
-    if (!document.body || staleBar || !PAGE || locked) return; // cut off from the extension, or no key: no dead buttons
+    if (!document.body || staleBar || !PAGE) return; // cut off from the extension: no dead buttons
     const hidden = ui.saveButtons === 'off';
     for (const c of document.querySelectorAll(PAGE.postSelector)) {
       if (PAGE.isNested?.(c)) continue; // e.g. quoted posts inside a post
@@ -764,10 +757,8 @@
   }
 
   async function runMode() {
-    locked = !(await send({ type: 'licenseStatus' }))?.licensed;
-    if (locked) return;
     scheduleDecorate();
-    flush(); // posts seen before the key was known
+    flush();
     const mode = await send({ type: 'hello', url: location.href });
     if (!mode?.mode) return;
     // Give the page a moment to render its first batch.

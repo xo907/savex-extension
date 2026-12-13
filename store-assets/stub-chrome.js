@@ -30,7 +30,6 @@
     };
   };
   const answers = {
-    licenseStatus: async () => ({ licensed: true, configured: true, tier: 'lifetime', keyEnd: 'DYZP6', until: now + 30 * 24 * H, keyExpires: null, keyPage: 'https://xo.st/keys/' }),
     getState: state,
     aiStatus: async () => ({ enabled: false }),
   };

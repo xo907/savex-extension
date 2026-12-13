@@ -8,7 +8,8 @@ server at `keys.xo.st`, and sign-up on **xo.st**. They are made by XO.ST ("we", 
 ## In short
 
 - **Your saved photos, videos, library and settings stay on your own device.** We never receive them.
-- **To check your key, the apps send us only two things:** the key and a random ID for your browser or phone.
+- **The SaveX browser extension sends nothing to us.** It doesn't require a key or account.
+- **To check your key in the Android apps, they send us only two things:** the key and a random ID for your phone.
 - **When you sign up on xo.st, we keep your email address**, so we can sign you in and show you your key.
 - **We don't sell your data**, don't show ads, don't use analytics or tracking in the apps, and don't share your data except as described below.
 
@@ -50,9 +51,7 @@ protected with DRM.
 **Optional image check.** If you turn on the image check, it runs entirely on your computer, with a model
 that ships inside the extension. Images are never uploaded anywhere for it.
 
-**What is sent to us.** Only for your key, and only to `keys.xo.st`:
-- **When:** when you enter your key, about once a day after that to renew it, and when you remove it.
-- **What:** your key, and a random ID SaveX creates for your browser. The ID says nothing about you or your computer.
+**What is sent to us.** Nothing. The SaveX browser extension does not require a key or account and does not send any data to our servers.
 
 **The sites you save from.** To save a post, SaveX loads it and downloads its files from that site's
 servers, much as your browser does when you view it. Those sites' own privacy policies apply to what they
@@ -67,7 +66,7 @@ browser to read it.
 - **Duplicate check:** SaveX keeps no list of what you saved. It only keeps unreadable fingerprints (keyed hashes) to recognise files it has already saved.
 - **No backup or transfer:** none of SaveX's data goes into Android's cloud backup or along in a phone-to-phone transfer.
 
-**What is sent to us.** The same as the extension, only to `keys.xo.st`: your key and a random ID for your
+**What is sent to us.** Only for your key, and only to `keys.xo.st`: your key and a random ID for your
 phone, which SaveX shares with GalleryX so one key covers both apps on one phone.
 
 ## The GalleryX Android app
@@ -131,7 +130,7 @@ policies apply to them.
 
 The use of information received through the SaveX extension complies with the Chrome Web Store User Data
 Policy, including its Limited Use requirements. User data is used only to provide SaveX's single purpose
-(saving the photos and videos you choose) and to check your key. It is never sold, never used for
+(saving the photos and videos you choose). It is never sold, never used for
 advertising, never used to determine creditworthiness or for lending, and never read by people except where
 needed for security, to comply with the law, or with your permission.
 

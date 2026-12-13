@@ -5,7 +5,6 @@ import { DEFAULTS, loadSettings, saveSettings, evaluate, isNsfw, needsAi, render
 import { splitHash, hamming } from './lib/hash.js';
 import { wantsEncryption, EXT as SXE_EXT } from './lib/sxe.js';
 import { allowedMediaUrl, allowedWebMediaUrl, isYouTube, siteOrigins } from './lib/hosts.js';
-import { loadLicense, licensed, status as licenseStatus, activate as activateKey, renewIfDue, deactivate as deactivateKey, KEY_PAGE } from './lib/license.js';
 import { PLATFORMS, platformOf, platformForUrl, ALL_MATCHES, DEFAULT_PLATFORM, findPostLink, parsePostLink, isLoginWall } from './platforms/registry.js';
 
 // Bumped whenever the panel <-> background message format changes, so an out-of-date
@@ -17,8 +16,6 @@ const EDGE = !!navigator.userAgentData?.brands?.some(b => /edge/i.test(b.brand))
 const BROWSER = EDGE ? 'Edge' : 'Chrome';
 const ASK_SETTING = EDGE ? '"Ask me where to save each file before downloading"' : '"Ask where to save each file before downloading"';
 const ready = (async () => {
-  await loadLicense();
-  renewIfDue().then(broadcastLicense).catch(() => {});
   await mediaHeaderRules().catch(e => console.warn('SaveX: media header rules', e));
   settings = await loadSettings();
   await recoverQueue();
@@ -57,23 +54,10 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
   setupContextMenu();
   await armAlarms();
-  // First install without a key: the website, where a key is made.
   await ready;
-  if (reason === 'install' && !licensed()) chrome.tabs.create({ url: KEY_PAGE }).catch(() => {});
   if (reason === 'update') chrome.storage.local.remove('downloadWarning');
 });
 
-// ---------------------------------------------------------------- the key
-// Until a key is active, nothing works: messages get { locked: true } (the panel shows where to enter the
-// key, pages get no Save buttons), and nothing runs from the right-click menu, alarms or the queue.
-const OPEN_WITHOUT_KEY = new Set(['keepalive', 'licenseStatus', 'activateKey', 'deactivateKey', 'renewKey']);
-
-async function broadcastLicense(st = licenseStatus()) {
-  chrome.runtime.sendMessage({ type: 'license', status: st }).catch(() => {});
-  for (const t of await chrome.tabs.query({})) if (t.id) chrome.tabs.sendMessage(t.id, { type: 'license', licensed: st.licensed }).catch(() => {});
-  if (st.licensed) { armAlarms(); pump(); runNextJob(); }
-  return st;
-}
 chrome.runtime.onStartup.addListener(async () => {
   await ready;
   armAlarms();
@@ -345,7 +329,6 @@ async function enqueue(post, media, { source, template, jobId = null }) {
 }
 
 async function pump() {
-  if (!licensed()) return;
   await ready;
   if (paused) return;
   const limit = Math.max(1, Math.min(6, Number(settings.concurrency) || 3));
@@ -1023,7 +1006,6 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // Opened before anything is waited for: Chrome lets the panel open only right after the click.
   if (info.menuItemId === 'savex-scan' && tab?.windowId != null) chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
   await ready;
-  if (!licensed()) { notify('link', 'SaveX needs a key', 'Open the SaveX panel to enter your key, or get one from the website.'); return; }
   const pageUrl = tab?.url || info.pageUrl;
   if (info.menuItemId === 'savex-scan') {
     // The panel opens on "This page" (a click on the menu may open it).
@@ -1624,15 +1606,13 @@ async function syncCreators(only) {
 async function armAlarms() {
   await ready;
   chrome.alarms.create('reconcile', { periodInMinutes: 1 });
-  chrome.alarms.create('license', { periodInMinutes: 6 * 60 }); // renews when due (about once a day)
+  await chrome.alarms.clear('license');
   await chrome.alarms.clear('sync');
   if (settings.sync.enabled && settings.savedCreators.length) chrome.alarms.create('sync', { periodInMinutes: Math.max(30, (Number(settings.sync.intervalHours) || 6) * 60) });
 }
 
 chrome.alarms.onAlarm.addListener(async (a) => {
   await ready;
-  if (a.name === 'license') { const was = licensed(); const st = await renewIfDue(); if (st.licensed !== was) broadcastLicense(st); return; }
-  if (!licensed()) return;
   if (a.name === 'sync' && settings.sync.enabled) syncCreators();
   if (a.name === 'reconcile') { reconcileDownloads(); runNextJob(); }
   if (a.name === 'hunt' && settings.hunt.enabled) startRound();
@@ -2011,7 +1991,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || msg.target === 'offscreen') return;
   const handler = handlers[msg.type];
   if (!handler) return;
-  ready.then(() => (licensed() || OPEN_WITHOUT_KEY.has(msg.type) ? handler(msg, sender) : { locked: true, error: 'SaveX needs a key.' }))
+  ready.then(() => handler(msg, sender))
     .then(sendResponse, (e) => sendResponse({ error: e.message }));
   return true;
 });
@@ -2038,15 +2018,6 @@ const handlers = {
   async previewPrepare(msg) { await webReferer((msg.urls || []).filter(u => allowedWebMediaUrl(u)), msg.page); return { ok: true }; },
   async saveWebMedia(msg) { return saveWebMedia(msg); },
   async anySite() { return { on: await syncAnySite() }; },
-
-  async licenseStatus() { return licenseStatus(); },
-  async activateKey(msg) {
-    const r = await activateKey(msg.key);
-    if (!r.error) await broadcastLicense(r);
-    return r;
-  },
-  async renewKey() { return broadcastLicense(await renewIfDue({ force: true })); },
-  async deactivateKey() { return broadcastLicense(await deactivateKey()); },
 
   async hello(_msg, sender) {
     const tabId = sender.tab?.id;

@@ -1540,50 +1540,10 @@ chrome.runtime.onMessage.addListener((m) => {
 chrome.storage.onChanged.addListener((c, area) => {
   if (area === 'local' && c.settings) { S = mergeDefaults({ ...S, ...c.settings.newValue }); loadSettings().then(s => { S = s; fillSettings(); renderCreators(); }); }
 });
-setInterval(() => { if (!document.hidden && !locked) refresh(); }, 15000);
-
-// ------------------------------------------------------------------ the key
-// Until a key is active, the panel shows only where to get and enter one (the extension refuses
-// everything else anyway: lib/license.js, background.js).
-let locked = true;
-
-function showKey(st) {
-  $('#keyLine').textContent = st.licensed ? `Active · ${st.tier}${st.keyEnd ? ' · ends in …' + st.keyEnd : ''}` : 'No key';
-  $('#keyNote').textContent = st.keyExpires ? `The key works until ${new Date(st.keyExpires).toLocaleDateString()}.` : (st.licensed ? 'Lifetime.' : '');
-}
-
-function showLock(st) {
-  locked = !st.licensed;
-  document.body.classList.toggle('locked', locked);
-  $('#lock').hidden = !locked;
-  $('#lockGet').href = st.keyPage;
-  if (!st.configured) { $('#lockError').textContent = 'This copy of SaveX isn\'t set up for keys yet.'; $('#lockError').hidden = false; }
-  showKey(st);
-}
-
-$('#lockGo').addEventListener('click', async () => {
-  const key = $('#lockKey').value.trim();
-  if (!key) return;
-  $('#lockGo').disabled = true;
-  $('#lockError').hidden = true;
-  const r = await msg('activateKey', { key });
-  $('#lockGo').disabled = false;
-  if (r.error) { $('#lockError').textContent = r.error; $('#lockError').hidden = false; return; }
-  location.reload(); // everything starts now
-});
-$('#lockKey').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#lockGo').click(); });
-$('#keyRemove').addEventListener('click', async () => {
-  if (!confirm('Remove the key from this browser? SaveX stops working here until a key is entered again.')) return;
-  await msg('deactivateKey');
-  location.reload();
-});
-chrome.runtime.onMessage.addListener((m) => { if (m?.type === 'license' && m.status && m.status.licensed === locked) location.reload(); });
+setInterval(() => { if (!document.hidden) refresh(); }, 15000);
 
 // ------------------------------------------------------------------ boot
 (async () => {
-  const st = await msg('licenseStatus');
-  showLock(st);
-  if (locked) return; // nothing else starts without a key
   S = await loadSettings();
   bindSettings();
   fillSettings();

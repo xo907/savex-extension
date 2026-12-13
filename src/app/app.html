@@ -16,17 +16,6 @@
     <button class="icon-btn" id="openSettings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   </header>
 
-  <!-- Shown instead of everything else until a key is active (lib/license.js). -->
-  <section class="lock" id="lock" hidden>
-    <img src="../../icons/icon128.png" alt="" width="56" height="56">
-    <h2>Welcome to SaveX</h2>
-    <p class="muted">Paste your key to start. Don't have one yet? Get it on the website.</p>
-    <input class="field" id="lockKey" placeholder="SAVEX-XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" autocomplete="off">
-    <button class="btn primary wide" id="lockGo" type="button">Activate</button>
-    <a class="link center" id="lockGet" href="#" target="_blank" rel="noopener">Get a key</a>
-    <p class="lock-error" id="lockError" hidden></p>
-  </section>
-
   <nav class="tabs" role="tablist">
     <button role="tab" data-tab="library" class="active">Library</button>
     <button role="tab" data-tab="archive">Creators</button>
@@ -394,14 +383,6 @@
           <div class="set"><span class="txt"><b>Open in a full tab</b></span><button class="link" id="openTab">Open</button></div>
         </div>
         <input type="file" id="importFile" accept="application/json" hidden>
-      </details>
-
-      <details class="more">
-        <summary>Your key</summary>
-        <div class="more-body rows">
-          <div class="set col"><span class="txt"><b id="keyLine">…</b><small id="keyNote"></small></span></div>
-          <div class="set"><span class="txt"><small>Moving to another computer? Remove the key here first.</small></span><button class="btn sm" id="keyRemove" type="button">Remove key</button></div>
-        </div>
       </details>
 
       <div class="credit"><img src="../../icons/xo.png" alt="XO logo" width="18" height="18"><span>Made by <b>XO</b></span></div>
