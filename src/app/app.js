@@ -479,6 +479,7 @@ $('#linkForm').addEventListener('submit', async (e) => {
 });
 let qT; $('#q').addEventListener('input',(e) => { clearTimeout(qT); qT = setTimeout(() => { filters.q = e.target.value; shown = 120; renderLibrary(); }, 150); });
 $('#selectAll').addEventListener('click', () => { for (const p of filtered().slice(0, shown)) if (p.media?.length) selected.add(p.id); renderLibrary(); });
+$('#libClearHistory').addEventListener('click', clearAllHistory);
 $('#selClear').addEventListener('click', () => { selected.clear(); renderLibrary(); });
 $('#selDownload').addEventListener('click', async () => {
   const r = await msg('downloadPosts', { ids: [...selected] });

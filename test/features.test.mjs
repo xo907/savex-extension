@@ -303,8 +303,10 @@ test('clearAllHistory clears logs, posts, stats, finished jobs, leads, and probl
   const html = read('src/app/app.html');
   const appJs = read('src/app/app.js');
   const bgJs = read('src/background.js');
+  assert.match(html, /id="libClearHistory"/);
   assert.match(html, /id="qClearHistory"/);
   assert.match(html, /id="clearHistory"/);
+  assert.match(appJs, /#libClearHistory.*clearAllHistory/);
   assert.match(appJs, /#qClearHistory.*clearAllHistory/);
   assert.match(appJs, /#clearHistory.*clearAllHistory/);
   assert.match(bgJs, /async clearHistory\(/);

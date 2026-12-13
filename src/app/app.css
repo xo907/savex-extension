@@ -359,9 +359,10 @@ label.set { cursor: pointer; }
 .lib-bar .seg { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .lib-bar .icon-btn { width: 40px; height: 40px; border-radius: 11px; background: var(--card); }
 .lib-bar .icon-btn.on { background: var(--fg); color: #000; }
-.lib-meta { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 2px 10px; color: var(--mute); font-size: 12.5px; }
+.lib-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin: 14px 2px 10px; color: var(--mute); font-size: 12.5px; }
 .lib-meta:has(#libCount:empty) { display: none; }
 .lib-plat { width: auto; height: 28px; padding: 0 24px 0 10px; margin-left: auto; border-radius: 8px; font-size: 12px; font-weight: 600; background-position: right 7px center; }
+.lib-acts { display: inline-flex; align-items: center; gap: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px 10px; }
 .item { position: relative; cursor: pointer; content-visibility: auto; contain-intrinsic-size: 230px; }
 .thumb { position: relative; aspect-ratio: 4 / 5; border-radius: 12px; overflow: hidden; background: var(--card); }

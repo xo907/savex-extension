@@ -67,7 +67,10 @@
       <div class="lib-meta">
         <span id="libCount"></span>
         <select id="libPlatform" class="lib-plat" aria-label="Filter by site" hidden><option value="">All sites</option></select>
-        <button class="link" id="selectAll">Select all</button>
+        <span class="lib-acts">
+          <button class="link" id="selectAll">Select all</button>
+          <button class="link danger" id="libClearHistory" type="button">Clear history</button>
+        </span>
       </div>
 
       <div class="grid" id="grid"></div>
@@ -326,6 +329,7 @@
         <button class="btn sm" id="qRetry">Retry failed</button>
         <button class="btn sm" id="qCancelFailed" hidden>Cancel failed</button>
         <button class="btn sm" id="qFolder">Open folder</button>
+        <button class="btn sm danger" id="qClearHistory" type="button">Clear history</button>
       </div>
       <div id="queue" class="list"></div>
       <details class="more">
@@ -334,7 +338,6 @@
           <div class="row-actions">
             <button class="btn sm" id="qDiag">Check for problems</button>
             <button class="btn sm" id="qClear">Clear finished</button>
-            <button class="btn sm danger" id="qClearHistory" type="button">Clear all history</button>
             <button class="btn sm danger" id="qCancel">Cancel waiting</button>
           </div>
           <div class="panel" id="diag" hidden>
@@ -360,6 +363,7 @@
           <label class="set"><span class="txt"><b>Never save the same photo twice</b><small>Even when it's reposted or resized</small></span><input type="checkbox" class="switch" data-s="dedupePerceptual"></label>
           <div class="set"><span class="txt"><b>Downloads folder</b><small>Downloads/SaveX</small></span><button class="btn sm" id="setFolder">Open</button></div>
           <label class="set"><span class="txt"><b>Any site</b><small id="anySiteNote">Let SaveX look at every site you visit, so it can find videos as they start playing and save without asking each time</small></span><input type="checkbox" class="switch" id="anySite"></label>
+          <div class="set"><span class="txt"><b>Clear all history</b><small>Clears the Library, downloads log, stats &amp; jobs — your downloaded files stay</small></span><button class="btn sm danger" id="clearHistory" type="button">Clear</button></div>
           <div class="set"><span class="txt"><b>Something not working?</b></span><button class="btn sm" id="setCheck">Check for problems</button></div>
         </div>
       </div>
@@ -430,7 +434,6 @@
           <div class="set"><span class="txt"><b>Settings file</b></span><span class="row-actions"><button class="link" id="exportSettings">Export</button><button class="link" id="importSettings">Import</button></span></div>
           <div class="set"><span class="txt"><b>Full portable backup (.savex)</b><small>Settings, saved creators, lists &amp; duplicate hash index</small></span><span class="row-actions"><button class="link" id="exportBackup" type="button">Export</button><button class="link" id="importBackup" type="button">Import</button></span></div>
           <div class="set"><span class="txt"><b>Clear the Library</b><small>Your files stay</small></span><button class="link danger" id="clearLibrary">Clear</button></div>
-          <div class="set"><span class="txt"><b>Clear all history</b><small>Clears the Library, downloads log, stats, archive jobs &amp; error log — your downloaded files stay</small></span><button class="link danger" id="clearHistory" type="button">Clear</button></div>
           <div class="set"><span class="txt"><b>Open in a full tab</b></span><button class="link" id="openTab">Open</button></div>
         </div>
         <input type="file" id="importFile" accept="application/json" hidden>
