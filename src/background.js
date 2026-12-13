@@ -8,6 +8,7 @@ import { allowedMediaUrl, allowedWebMediaUrl, isYouTube, siteOrigins } from './l
 import { buildGalleryHtml } from './lib/gallery.js';
 import { orderThreadPosts, buildThreadHtml, buildThreadMarkdown } from './lib/thread.js';
 import { upgradeImageUrl } from './lib/url-upgrade.js';
+import { clearAllHistory } from './lib/history.js';
 import { PLATFORMS, platformOf, platformForUrl, ALL_MATCHES, DEFAULT_PLATFORM, findPostLink, parsePostLink, isLoginWall } from './platforms/registry.js';
 import { fetchHiddenRedditProfile, buildRedditTranscriptHtml, buildRedditTranscriptJson, resolveExternalRedditMedia, formatSourceSummary } from './platforms/reddit/archive.js';
 
@@ -59,7 +60,7 @@ chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   setupContextMenu();
   await armAlarms();
   await ready;
-  if (reason === 'install') chrome.tabs.create({ url: 'https://xo.st' }).catch(() => {});
+  if (reason === 'install') chrome.tabs.create({ url: 'https://xo.st/savex-extension' }).catch(() => {});
   if (reason === 'update') chrome.storage.local.remove('downloadWarning');
 });
 
@@ -2742,5 +2743,19 @@ const handlers = {
     await db.clear('posts');
     notifyUI();
     return { ok: true };
+  },
+
+  async clearHistory() {
+    const res = await clearAllHistory({
+      db,
+      getJobs,
+      setJobs,
+      getHunt,
+      setHunt,
+      removeStorage: (keys) => chrome.storage.local.remove(keys),
+      clearProblems: () => { problems.length = 0; },
+    });
+    notifyUI();
+    return res;
   },
 };

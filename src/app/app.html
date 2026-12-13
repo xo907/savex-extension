@@ -334,6 +334,7 @@
           <div class="row-actions">
             <button class="btn sm" id="qDiag">Check for problems</button>
             <button class="btn sm" id="qClear">Clear finished</button>
+            <button class="btn sm danger" id="qClearHistory" type="button">Clear all history</button>
             <button class="btn sm danger" id="qCancel">Cancel waiting</button>
           </div>
           <div class="panel" id="diag" hidden>
@@ -429,6 +430,7 @@
           <div class="set"><span class="txt"><b>Settings file</b></span><span class="row-actions"><button class="link" id="exportSettings">Export</button><button class="link" id="importSettings">Import</button></span></div>
           <div class="set"><span class="txt"><b>Full portable backup (.savex)</b><small>Settings, saved creators, lists &amp; duplicate hash index</small></span><span class="row-actions"><button class="link" id="exportBackup" type="button">Export</button><button class="link" id="importBackup" type="button">Import</button></span></div>
           <div class="set"><span class="txt"><b>Clear the Library</b><small>Your files stay</small></span><button class="link danger" id="clearLibrary">Clear</button></div>
+          <div class="set"><span class="txt"><b>Clear all history</b><small>Clears the Library, downloads log, stats, archive jobs &amp; error log — your downloaded files stay</small></span><button class="link danger" id="clearHistory" type="button">Clear</button></div>
           <div class="set"><span class="txt"><b>Open in a full tab</b></span><button class="link" id="openTab">Open</button></div>
         </div>
         <input type="file" id="importFile" accept="application/json" hidden>

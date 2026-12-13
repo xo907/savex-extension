@@ -18,6 +18,7 @@ import { orderThreadPosts, buildThreadMarkdown, buildThreadHtml } from '../src/l
 import { buildGalleryHtml } from '../src/lib/gallery.js';
 import { baseKey, encryptBlob, decryptBlob } from '../src/lib/sxe.js';
 import { PLATFORMS, parsePostLink } from '../src/platforms/registry.js';
+import { clearAllHistory } from '../src/lib/history.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -237,4 +238,75 @@ test('new platform capture adapters normalize Pinterest, Tumblr, Pixiv, ArtStati
   assert.equal(masto.media[0].url, 'https://files.mastodon.social/media/1.png');
   assert.equal(masto.altText, 'Mountain');
   assert.equal(masto.sensitive, true);
+});
+
+test('clearAllHistory clears logs, posts, stats, finished jobs, leads, and problems without touching files or active work', async () => {
+  const stores = {
+    posts: new Map([['x:1', { id: 'x:1' }], ['reddit:2', { id: 'reddit:2' }]]),
+    files: new Map([['sha-abc', { sha256: 'sha-abc', path: 'SaveX/X/alice/1.jpg' }]]),
+    queue: new Map([
+      ['k-active', { key: 'k-active', state: 'active' }],
+      ['k-pending', { key: 'k-pending', state: 'pending' }],
+      ['k-done', { key: 'k-done', state: 'done' }],
+      ['k-dup', { key: 'k-dup', state: 'dup' }],
+      ['k-err', { key: 'k-err', state: 'error' }],
+    ]),
+  };
+  let jobs = [
+    { id: 'j1', state: 'running' },
+    { id: 'j2', state: 'queued' },
+    { id: 'j3', state: 'done' },
+    { id: 'j4', state: 'cancelled' },
+    { id: 'j5', state: 'error' },
+  ];
+  let hunt = {
+    phase: 'resting',
+    round: 4,
+    totals: { rounds: 4, seen: 200, fresh: 150, matches: 30 },
+    usage: { day: '2026-12-13', ms: 90000 },
+    lastRound: { at: 123, matches: 5 },
+    lastStep: { label: 'X · Home feed' },
+    note: 'Done for today',
+  };
+  const removedStorageKeys = [];
+  const problems = ['12:00:00 failed @alice'];
+
+  const db = {
+    async clear(name) { stores[name].clear(); },
+    async getAll(name) { return [...stores[name].values()]; },
+    async del(name, key) { stores[name].delete(key); },
+  };
+
+  const res = await clearAllHistory({
+    db,
+    getJobs: async () => jobs,
+    setJobs: async (next) => { jobs = next; },
+    getHunt: async () => hunt,
+    setHunt: async (patch) => { hunt = { ...hunt, ...patch }; },
+    removeStorage: async (keys) => { removedStorageKeys.push(...keys); },
+    clearProblems: () => { problems.length = 0; },
+  });
+
+  assert.deepEqual(res, { ok: true, queueCleared: 3, jobsCleared: 3 });
+  assert.equal(stores.posts.size, 0, 'Library posts cleared');
+  assert.equal(stores.files.size, 1, 'Duplicate hash index untouched');
+  assert.deepEqual([...stores.queue.keys()], ['k-active', 'k-pending'], 'Only active/pending queue items remain');
+  assert.deepEqual(jobs.map(j => j.id), ['j1', 'j2'], 'Only running/queued archive jobs remain');
+  assert.deepEqual(removedStorageKeys, ['stats', 'leads', 'problems']);
+  assert.equal(problems.length, 0);
+  assert.deepEqual(hunt.totals, { rounds: 0, seen: 0, fresh: 0, matches: 0 });
+  assert.equal(hunt.lastRound, null);
+  assert.equal(hunt.lastStep, null);
+  assert.equal(hunt.note, null);
+
+  // Verify UI controls and wiring exist and never invoke chrome.downloads.removeFile
+  const html = read('src/app/app.html');
+  const appJs = read('src/app/app.js');
+  const bgJs = read('src/background.js');
+  assert.match(html, /id="qClearHistory"/);
+  assert.match(html, /id="clearHistory"/);
+  assert.match(appJs, /#qClearHistory.*clearAllHistory/);
+  assert.match(appJs, /#clearHistory.*clearAllHistory/);
+  assert.match(bgJs, /async clearHistory\(/);
+  assert.doesNotMatch(bgJs, /downloads\.removeFile/);
 });

@@ -1160,6 +1160,7 @@ $('#qCancelFailed').addEventListener('click', async () => {
   refresh(); loadPosts();
 });
 $('#qClear').addEventListener('click', () => msg('queueAction', { action: 'clearFinished' }).then(refresh));
+$('#qClearHistory').addEventListener('click', clearAllHistory);
 $('#qCancel').addEventListener('click', () => msg('queueAction', { action: 'cancelPending' }).then(refresh));
 const FIX_LABEL = { resume: 'Resume downloads', savePrompt: 'Open download settings', restart: 'Restart SaveX' };
 function renderChecks(el, checks) {
@@ -2036,6 +2037,17 @@ $('#clearLibrary').addEventListener('click', async () => {
   if (!confirm('Remove all captured posts from the Library? Your files and hash index stay.')) return;
   await msg('clearLibrary'); selected.clear(); loadPosts();
 });
+async function clearAllHistory() {
+  if (!confirm('Clear all history (Library, downloads log, stats, archive jobs, suggested creators, and error log)? Your downloaded files and duplicate index stay.')) return;
+  const r = await msg('clearHistory');
+  if (r?.error) return toast(r.error);
+  selected.clear();
+  $('#diag').hidden = true;
+  $('#diagOut').textContent = '';
+  await Promise.all([refresh(), loadPosts()]);
+  toast('History cleared · your downloaded files stay');
+}
+$('#clearHistory').addEventListener('click', clearAllHistory);
 
 // ------------------------------------------------------------------ live updates
 let refreshing = false, again = false;
